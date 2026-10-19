@@ -1,0 +1,164 @@
+# GitOps workflow update
+
+This page describes the prepared delivery implementation in [PR #265](https://github.com/harish2k01/homelab-ops/pull/265), on `codex/gitops-deployment-plan`. It is pending merge and activation. [Current GitOps workflows](Current-GitOps-workflows) documents the accepted pipeline before this change.
+
+The preview and reconciliation scripts share an Application planner in
+`.github/scripts/gitops.py`. The planner evaluates both the previous and proposed
+definitions, maps source and values changes to their consumers, and identifies
+Application creation, modification, and removal.
+
+## Preview
+
+`GitOps PR Preview` runs for opened, updated, reopened, and ready-for-review PRs.
+Its `preview` job uses `homelab-ops-runner` for repository-owned branches. Forks
+receive a GitHub-hosted check without cluster credentials; a maintainer-owned
+branch is needed for a cluster preview.
+
+The workflow executes trusted scripts from the base revision. It constructs a
+temporary merge commit to include newer base-branch changes, renders the complete
+base and proposed configurations, and reads the live Argo CD inventory. It never
+creates a temporary Application in the live cluster. Conflicting merges fail.
+
+Application configuration, PR resource changes, and live drift are shown
+separately. Modified resources use `dyff`; additions and deletions use compact
+resource identities. The comparison covers every affected Application and has no
+Application-count cutoff. Comment size limits affect presentation only; full
+comparisons are retained for seven days. Source records include resolved Git SHAs,
+downloaded chart archive SHA-256 hashes, and Helm cluster capabilities.
+
+Render/download/authentication errors, unsupported source options, invalid resource
+objects, duplicate Application identities, unmapped deployment files, ownership
+collisions, dependency cycles, and missing deletion decisions produce failures.
+Secret contents and inline Application inputs are redacted before publication.
+
+New revisions mark previous output stale. Publishing checks the current PR head
+so an older run cannot replace a newer preview. Legacy per-app rendering comments
+and deployment-approval instructions are retired when a new preview starts.
+
+### Rendering support and boundaries
+
+| Source | Behavior |
+|---|---|
+| Helm repository or OCI chart | Exact proposed version, downloaded archive identity, proposed values and parameters |
+| Local Helm chart | Exact Git snapshot; dependencies rebuilt from `Chart.lock` |
+| Multi-source Application | Ordered sources and `$values` references resolved together; later sources take precedence |
+| Git source | Branch/tag resolved to a commit; this repository's default branch uses the evaluated snapshot |
+| Plain directory | YAML/JSON resources with supported directory options |
+| Kustomize directory | `kubectl kustomize`; Application-level overrides fail explicitly |
+| Plugin, Jsonnet, unsupported source setting | Explicit failure rather than an approximate successful preview |
+
+Helm's Kubernetes version and API capabilities come from Argo CD cluster
+information unless explicitly configured. Resource scope has no static kind
+whitelist: the renderer gathers live Argo resource identities and live CRD
+definitions, renders all affected Applications, and registers their CRDs before
+normalizing namespaces. A chart can therefore introduce a new cluster-scoped or
+namespaced custom resource, including a CRD provided by another affected
+Application. Kubernetes API discovery supplies scope for kinds absent from that
+evidence, such as transient hook Jobs. Unknown or conflicting scope fails the
+preview instead of guessing a namespace.
+
+Local rendering cannot certify
+Kubernetes admission/schema compatibility. Live comparisons include defaulted
+fields and may include differences Argo CD ignores. Ownership checks cover
+resources visible in Argo CD's inventory; unmanaged cluster objects are outside
+that inventory. Chart randomness can produce changes between renders, particularly
+for generated credentials; secret values remain redacted.
+
+## Reconciliation
+
+`GitOps Reconcile` runs on every `main` push and supports manual dispatch from
+`main`. Deployment jobs use `homelab-ops-runner`; independent result reporting uses
+a GitHub-hosted runner. Merge is the release authorization; there is no separate
+pre-merge deployment command.
+
+The workflow serializes runs without canceling an active deployment. It resolves
+current `main` and the last successful reconciliation as the comparison range.
+Pending runs may coalesce, but their changes remain in that range. The first push
+run starts at its push's previous revision. Non-deployment pushes are no-ops unless
+they also carry pending changes from an earlier unsuccessful reconciliation.
+
+Before deployment setup, the resolver saves that baseline in an artifact retained
+for 90 days. Until the first successful reconciliation, retries recover the oldest
+pending baseline so a failed initial run cannot lose earlier changes. If recovery
+data is unavailable, dispatch with a full `initial_base` commit SHA; the workflow
+fails with recovery instructions rather than silently selecting a newer baseline.
+
+Before each write, the script checks that `main` has not advanced. Superseded runs
+fail and leave reconciliation to the next queued run. Application source revisions
+remain declared in Git; tracking `main` means following the accepted branch, not
+deploying an immutable snapshot of an earlier PR.
+
+Application definitions are applied through Argo CD. Applications already synced
+and healthy need no additional sync request. Others receive a sync request,
+including a rerun after a previous failure. Existing operations finish before a
+new sync is requested; they are never terminated to make room for this workflow.
+Success requires synced and healthy status. Diagnostics distinguish persistent
+drift from unhealthy resources and include failed resources and Argo conditions.
+
+Results are saved after each Application. Failures do not stop independent apps;
+dependent apps are marked not attempted. Downloads and reads have bounded retries,
+while ambiguous writes are retried through a fresh workflow run. The workflow has
+an overall execution budget, and exhausted work is reported explicitly.
+
+Full results are retained for 30 days. Merged PRs in the comparison range receive
+the reconciliation report, and direct image-version updates receive workflow
+summaries. A manual `reconcile_all` dispatch is an explicit full reconciliation,
+including currently absent declared Applications; it defaults to false.
+
+## Dependencies and removals
+
+`gitops-policy.yaml` defines named Application dependencies and deletion decisions:
+
+```yaml
+dependencies:
+  example-workload: [example-controller]
+deletions:
+  retired-workload: retain
+```
+
+Dependencies must be synced and healthy before a dependent Application runs.
+Applications with lower `argocd.argoproj.io/sync-wave` values run first; a failure
+in a lower wave blocks higher waves. Cyclic ordering fails during planning.
+
+Removing an Application without an explicit deletion decision fails the preview.
+`retain` removes the Application without cascading into its workloads; `delete`
+removes the Application and its managed resources. Renames appear as removal and
+creation, with ownership collisions reported. A transfer of existing resources
+between identities may need staged changes.
+
+## Credentials and configuration
+
+| Location | Name | Purpose |
+|---|---|---|
+| Repository secret | `ARGOCD_SERVER` | Argo CD endpoint |
+| Repository secret | `ARGOCD_AUTH_TOKEN` | Read-only preview access |
+| Repository secrets | `FRIDAY_PA_APP_ID`, `FRIDAY_PA_PRIVATE_KEY` | PR comment publication |
+| `olympus` environment secret | `ARGOCD_DEPLOY_AUTH_TOKEN` | Application reconciliation |
+
+The `olympus` environment preserves deployment credential scope. Merge-authorized
+deployment uses that environment without a required-reviewer gate. If an existing
+environment retains reviewers, GitHub still holds its deployment jobs for approval.
+
+The preview account needs Application list/get, live-manifest access, and cluster
+get access for capability discovery. The deployment account needs Application
+get/create/update/sync/delete access for managed Applications. The GitHub App needs
+PR comment write access. The image updater uses its caller's GitHub App to commit
+published image identities and remains a trusted release route.
+
+Optional repository variables are `ARGOCD_CORE`, `ARGOCD_GRPC_WEB`,
+`ARGOCD_INSECURE`, and `ARGOCD_PLAINTEXT`. `GITOPS_KUBE_VERSION` and comma-separated
+`GITOPS_API_VERSIONS` override capability discovery; Application Helm settings can
+override/extend the rendering capabilities. Tool and dependency versions are pinned.
+
+Scope discovery can use the ARC runner's existing in-cluster ServiceAccount. It
+reads API discovery endpoints, not application Secrets or workload contents.
+Local diagnosis can select `GITOPS_DISCOVERY_KUBECONFIG` and
+`GITOPS_KUBE_CONTEXT`; `KUBECONFIG` is also respected. A different API endpoint
+must prove cluster identity by matching a live CRD UID independently read through
+Argo CD. Proposed resource metadata cannot authorize that match.
+`GITOPS_DISCOVERY=false` disables this optional discovery; a missing scope then
+remains a failure if live inventory and CRD definitions cannot establish it.
+
+Branch protection can require `preview` and the validation jobs, with an up-to-date
+base branch at merge time. Cluster-backed preview credentials are restricted to
+repository-owned branches; fork validation runs on GitHub-hosted runners.
