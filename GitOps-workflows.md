@@ -26,12 +26,39 @@ temporary merge commit to include newer base-branch changes, renders the complet
 base and proposed configurations, and reads the live Argo CD inventory. It never
 creates a temporary Application in the live cluster. Conflicting merges fail.
 
-Application configuration, PR resource changes, and live drift are shown
-separately. Modified resources use `dyff`; additions and deletions use compact
-resource identities. The comparison covers every affected Application and has no
-Application-count cutoff. Comment size limits affect presentation only; full
-comparisons are retained for seven days. Source records include resolved Git SHAs,
-downloaded chart archive SHA-256 hashes, and Helm cluster capabilities.
+The preview update in PR #266 shows one question in the comment: **what would
+change in the live cluster after syncing this PR?** Its summary lists resources
+added, removed, and modified per Application. Each Application expands to one
+compact field-level `dyff`; additions and removals use resource identities.
+No-change results are explicit. There are no visible commit IDs, separate base
+comparison, or empty Application-configuration sections.
+
+```mermaid
+flowchart TD
+    PR[Proposed Application and values] --> Render[Render complete desired resources]
+    Render --> Predict[Argo CD native dry-run prediction]
+    Live[Live Application and managed resources] --> Predict
+    Predict --> Diff[Field differences and lifecycle decisions]
+    Diff --> Comment[Added / removed / modified after sync]
+```
+
+Existing managed resources use Argo CD's native server-side dry-run comparison,
+so API defaults are not shown as fields that would be removed. The complete
+proposed chart and values are rendered locally first; the comparison does not
+reuse the live chart version. Resource pruning and explicit retention decisions
+are accounted for, so keeping workloads after deleting an Application does not
+appear as deleting those workloads.
+
+The comment compares against the cluster as it exists when the preview runs.
+That includes existing drift which syncing the proposed configuration would
+correct. If Argo already applied the same desired state, the preview can report
+no resource changes. It is not a guarantee about admission or controller behavior
+after the observation.
+
+The base render, Application-definition comparison, resolved source versions, and
+full results remain in the **Full diff** artifact for diagnosis. They are not
+repeated in the comment. The comparison covers every affected Application; comment
+size limits affect presentation only. Artifacts are retained for seven days.
 
 Render/download/authentication errors, unsupported source options, invalid resource
 objects, duplicate Application identities, unmapped deployment files, ownership
@@ -64,9 +91,11 @@ Application. Kubernetes API discovery supplies scope for kinds absent from that
 evidence, such as transient hook Jobs. Unknown or conflicting scope fails the
 preview instead of guessing a namespace.
 
-Local rendering cannot certify
-Kubernetes admission/schema compatibility. Live comparisons include defaulted
-fields and may include differences Argo CD ignores. Ownership checks cover
+Local rendering cannot certify all future admission/schema or controller effects.
+Native prediction uses the existing Application's destination, project, and
+comparison policy. Changes to those settings fail explicitly rather than using
+the wrong live policy. New resources are shown as additions; they are not created
+to test the preview. Ownership checks cover
 resources visible in Argo CD's inventory; unmanaged cluster objects are outside
 that inventory. Chart randomness can produce changes between renders, particularly
 for generated credentials; secret values remain redacted.
