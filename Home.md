@@ -1,61 +1,53 @@
-# Homelab Ops
+# 🏠 Homelab handbook
 
-This wiki is the architecture and operations reference for the Kubernetes homelab
-managed by [homelab-ops](https://github.com/harish2k01/homelab-ops). It covers the
-platform, application configuration, service integrations, delivery, and diagnosis.
+This handbook explains how the homelab is built, how its services work together,
+and how to diagnose and recover them. Start with the architecture to learn the
+system, or choose the symptom below when something is broken.
 
-The application inventory follows the repository's declared setup, which the
-maintainer describes as in use. **External Secrets Operator and HashiCorp Vault
-are configured but not currently used.** The wiki documents their configuration
-without presenting them as active dependencies of the other applications.
+## Bookshelf
 
-## Start here
-
-| Looking for | Reference |
+| Book | What you will learn |
 |---|---|
-| How the platform fits together | [Architecture](Architecture) |
-| One application's version, values, persistence, or integration | [Application catalog — 64 declared Applications](Application-catalog) |
-| DNS, Gateway API, public routes, TLS, tunnels, or private access | [Networking and access](Networking-and-access) |
-| Longhorn, NFS, shared media, or PostgreSQL | [Storage and databases](Storage-and-databases) |
-| Prometheus, logs, dashboards, exporters, or alerts | [Observability](Observability) |
-| Physical disk discovery and detailed SMART reports | [Physical SSD monitoring](Physical-SSD-monitoring) |
-| Sealed Secrets and the staged secret-provider integration | [Secrets and identity](Secrets-and-identity) |
-| ARC runner scale sets and build/release integration | [CI and runners](CI-and-runners) |
-| How the media applications connect | [Media services](Media-services) |
-| Existing automation and the workflow upgrade | [Documented main implementation](Current-GitOps-workflows) · [Workflow update](GitOps-workflows) |
-| Adapting or rendering the configuration locally | [Getting started](Getting-started) |
-| A service is unavailable or an Application is OutOfSync | [Troubleshooting](Troubleshooting) |
+| [Platform foundations](Platform-guide) | Cluster layout, request paths, DNS/TLS, storage, secrets, metrics, and logs |
+| [Application guides](Application-guides) | How each service is configured, its dependencies and data, and its troubleshooting procedures |
+| [Media stack](Media-services) | Requests, indexers, downloading, shared paths, import, subtitles, and playback |
+| [Delivery and runners](CI-and-runners) | GitHub Actions, ARC workers, image releases, Argo CD preview and reconciliation |
+| [Operations handbook](Operations-handbook) | Practical checks and interpretation, organized by failure symptom |
+| [Technical reference](Technical-reference) | Exact addresses, routes, Service ports, claim/volume mappings, and dated inventories |
 
-## Reading an Application page
+## Something is broken
 
-Each page records its purpose, namespace, chart or Git sources, revision, release
-name, synchronization behavior, selected configuration, disabled feature switches,
-and supporting Kubernetes resources. Configuration tables are expandable so the
-main explanation remains readable.
+| Symptom | Start here |
+|---|---|
+| Website will not load, TLS fails, or a route returns 404/502 | [Trace a request](Networking-and-access) |
+| Pod stays Pending, MountVolume fails, or files disappear | [Storage diagnosis](Storage-and-databases) |
+| Database connection fails or a restore is needed | [Database operation and recovery](Storage-and-databases) |
+| Download completes but import/playback/subtitles fail | [Media paths and integrations](Media-services) |
+| GitHub job is queued, requests approval, or Argo rejects it | [CI and runners](CI-and-runners) · [GitOps workflows](GitOps-workflows) |
+| Dashboard has no data or logs stop arriving | [Metrics and log diagnosis](Observability) |
+| Application cannot find a Secret or rejects a credential | [Secrets and identity](Secrets-and-identity) |
+| One application fails while the platform works | [Choose its service guide](Application-guides) |
 
-The linked source files contain the authoritative configuration. Values shown in
-the wiki are the values supplied by the repository; a value appearing there is
-not necessarily a change from the upstream chart default. An empty or absent
-override is distinguished from a feature explicitly disabled with `enabled: false`.
+## How to read a service guide
 
-Application state created through a web UI—such as media API connections, users,
-monitor definitions, or synchronization peers—can live outside Git. Deployment
-configuration describes the service and its integration points without claiming
-to reproduce that private runtime state.
+Each guide starts with the service's job and the way it is deployed here. It then
+explains connections and persistent state before the symptom-based checks. Read
+the expected result beside each command: a successful Kubernetes deployment does
+not establish that a database login, an indexer connection, or an external request
+works. Recovery notes identify which state must be preserved.
 
-## Configuration and documentation status
+The repository supplies desired configuration. Some connections live in the
+application's database or web UI rather than in Helm values. Those boundaries are
+spelled out where they affect debugging. External Secrets Operator and Vault are
+documented as configured but unused; the active secret-delivery path uses Sealed
+Secrets.
 
-Application pages were assembled from the repository configuration on **19 October
-2026**. Declared Applications are treated as in use as described above, rather
-than being represented as a separate, continuous live-health audit. Application
-versions and runtime settings can advance after this documentation snapshot.
+Infrastructure domains, IPs, NFS exports, and volume identifiers are included for
+practical diagnosis. Credentials, private keys, and Secret payloads are excluded.
+The [network chapter](Networking-and-access) explains the intended public
+`*.harish2k01.xyz` and internal `*.k8s.harish2k01.xyz` paths, including the distinction
+between DNS, routing, and Cloudflare authentication.
 
-The delivery overhaul is documented separately because its prepared workflow
-implementation is pending merge and activation. The existing implementation is
-linked to its exact Git revision, preserving a reference while that change is
-reviewed.
-
-Credentials, private keys, Secret/SealedSecret payloads, contact identifiers, private
-addresses, and identifying storage handles are omitted. Namespace names, service
-names, ports, storage classes, resource budgets, and integration flows remain
-documented because they explain how the system works.
+Configuration and live checks were reviewed on 19 October 2026. Dated inventories
+belong to [Technical reference](Technical-reference); use the guide's commands to
+check the state that exists during your incident.

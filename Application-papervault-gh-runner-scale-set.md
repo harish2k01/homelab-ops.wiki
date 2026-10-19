@@ -1,72 +1,92 @@
-# papervault-gh-runner-scale-set
+# 🛠️ papervault-runner
 
-Repository-scoped ephemeral GitHub Actions capacity managed by ARC. Its values define the repository URL, runner label, resource budget, and Docker-in-Docker template.
+This scale set supplies ephemeral GitHub Actions workers for
+[`harish2k01/papervault`](https://github.com/harish2k01/papervault). A workflow in that repository selects it
+with `runs-on: papervault-runner`. Registering this set does not make it available to
+other repositories: each set has its own GitHub registration.
 
-**Use:** In use.  
-**Namespace:** `arc-systems`. **Argo CD project:** `default`.
+## How a job reaches a worker
 
-Application definition: [argocd-apps/gh-runner-scale-set-papervault.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/gh-runner-scale-set-papervault.yaml).
+GitHub job → scale-set listener → ARC controller → ephemeral runner pod in
+`arc-systems` → job completion → worker deletion. The listener remains available
+while worker capacity scales between **zero and three**. Zero idle worker pods
+is normal; a queued job with a healthy listener should cause worker creation.
 
-## Sources and rendering
+This set uses **Docker-in-Docker**. Its registration uses Secret `arc-github-app`, and ARC
+reconciliation is handled by Deployment `arc-gha-rs-controller`. Worker containers
+request 500m CPU/1Gi memory and limit 1500m CPU/2.5Gi memory. Jobs compete for node
+capacity even when the set has not reached its three-worker limit.
 
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set | `path=.` | `0.14.0` | `arc-runner-set` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `papervault-gh-runner-scale-set` |
+## A workflow stays queued
 
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`, `ServerSideApply=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/actions-runner-controller/gha-runner-scale-set/papervault-values.yaml
-
-[charts/actions-runner-controller/gha-runner-scale-set/papervault-values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/actions-runner-controller/gha-runner-scale-set/papervault-values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `githubConfigUrl` | `https://github.com/harish2k01/papervault` |
-| `githubConfigSecret` | `arc-github-app` |
-| `maxRunners` | `3` |
-| `minRunners` | `0` |
-| `runnerScaleSetName` | `papervault-runner` |
-| `containerMode.type` | `dind` |
-| `template.spec.containers[0].resources.requests.cpu` | `500m` |
-| `template.spec.containers[0].resources.requests.memory` | `1Gi` |
-| `template.spec.containers[0].resources.limits.cpu` | `1500m` |
-| `template.spec.containers[0].resources.limits.memory` | `2.5Gi` |
-| `controllerServiceAccount.namespace` | `arc-systems` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+First check that GitHub is waiting for this exact runner label, rather than for
+environment approval, another concurrency-group run, or a dependency job:
 
 ```sh
-argocd app get papervault-gh-runner-scale-set
-argocd app diff papervault-gh-runner-scale-set
-kubectl -n arc-systems get pods,services,pvc
+gh run list -R harish2k01/papervault --limit 5
+kubectl -n arc-systems get autoscalingrunnerset papervault-runner -o wide
+kubectl -n arc-systems get pods -l actions.github.com/scale-set-name=papervault-runner -o wide
+kubectl -n arc-systems get ephemeralrunnersets,ephemeralrunners
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+The scale-set object should exist, its listener should be Running/ready, and a
+queued authorized job should produce an ephemeral runner. If no object exists,
+check Argo Application `papervault-gh-runner-scale-set` and its chart retrieval first. If the set exists
+but no listener is ready, describe that listener and inspect ARC logs:
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+```sh
+kubectl -n argocd get application papervault-gh-runner-scale-set
+kubectl -n arc-systems logs deployment/arc-gha-rs-controller --since=15m --tail=150
+kubectl -n arc-systems get secret arc-github-app -o name
+```
+
+The last command checks only credential-resource existence. A missing Secret,
+GitHub App installation that cannot access `harish2k01/papervault`, or registration/rate-limit
+errors require different fixes. Recreating worker pods cannot repair GitHub App
+permissions. The common investigation is in [CI and runners](CI-and-runners).
+
+## A worker appears but never starts the job
+
+```sh
+kubectl -n arc-systems get pods -l actions.github.com/scale-set-name=papervault-runner -o wide
+kubectl -n arc-systems get events --sort-by=.lastTimestamp
+```
+
+Use the worker name from that output with `kubectl -n arc-systems describe pod`.
+`FailedScheduling` points to capacity, affinity, or taints; `ImagePullBackOff`
+points to the named registry/image; repeated container termination needs the
+specific container's current and previous logs. A Running listener is not proof
+that the worker has registered and accepted the queued job. Check the GitHub job
+log for the worker name once execution starts.
+
+## Build steps cannot reach Docker or download packages
+
+The ARC template creates a privileged `dind` sidecar and runner socket wiring.
+Inspect the affected worker, not the listener:
+
+```sh
+# Set this to the worker name printed above, not a listener pod.
+kubectl -n arc-systems logs <worker-pod> -c dind --tail=100
+kubectl -n arc-systems exec <worker-pod> -c runner -- docker info
+```
+
+`docker info` should connect to the daemon. A missing socket/daemon is a runner
+startup issue. A healthy daemon whose build cannot reach package registries is a
+different boundary: compare pod DNS/egress with the nested Docker/BuildKit network,
+then check proxy settings, MTU, and registry authentication. These values do not
+declare a Docker MTU override. Do not apply an MTU copied from a different runner
+without checking both interfaces. A registry `403` requires access/package
+visibility investigation; it is not evidence of an MTU fault.
+
+## Change or recover this set
+
+Edit [charts/actions-runner-controller/gha-runner-scale-set/papervault-values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/actions-runner-controller/gha-runner-scale-set/papervault-values.yaml) and review the resulting Application change through
+GitOps. The Application definition is [argocd-apps/gh-runner-scale-set-papervault.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/gh-runner-scale-set-papervault.yaml).
+Preserve the `papervault-runner` label unless the consuming workflows change with it.
+Before replacing registration credentials, check the GitHub App installation and
+Secret delivery path; never put the credential in values or job logs. Removing
+the controller affects all sets, so investigate this listener/worker first when
+only `harish2k01/papervault` is affected.
+
+Related: [ARC controller](Application-gh-runner-scale-set-controller),
+[CI and runners](CI-and-runners), [Secrets and identity](Secrets-and-identity).

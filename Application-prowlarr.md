@@ -1,95 +1,47 @@
-# prowlarr
+# 🔎 Prowlarr — indexers and application synchronization
 
-Central media indexer management; its application-level connections to consumers are distinct from Kubernetes Service exposure.
+Prowlarr centralizes indexer definitions and can synchronize them into the separate Radarr and Sonarr instances. Its configuration database is independent of those applications; each application connection must target the correct instance and API key.
 
-**Use:** In use.  
-**Namespace:** `media`. **Argo CD project:** `default`.
+## Connection and storage reference
 
-Application definition: [argocd-apps/prowlarr.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/prowlarr.yaml).
+| Item | Address or setting |
+| --- | --- |
+| Namespace / workload | `media` / Deployment `prowlarr` |
+| Internal endpoint | `http://prowlarr.media.svc.cluster.local:9696` |
+| Browser access | `https://prowlarr.k8s.harish2k01.xyz` |
+| Configuration | `prowlarr` Longhorn claim, 256Mi, mounted at `/config` |
 
-## Place in the media workflow
+## How this deployment is arranged
 
-This workload runs in the shared `media` namespace. Its image, HTTP exposure,
-configuration persistence, and resource budget are recorded in the values below.
-The shared storage layer is explained in [Media services](Media-services) and
-[Storage and databases](Storage-and-databases).
+Its 256Mi Longhorn claim stores indexers, credentials, tags and target-application connections. Add each Radarr/Sonarr instance independently, then use tags/sync options to control what is shared. The pod does not mount the media library because its role is search and indexer synchronization, not file import.
 
-Kubernetes supplies deployment and network endpoints. Indexer accounts, download
-client connections, library paths, API keys, subtitle providers, and request-server
-connections configured inside the application are a separate integration layer.
-Installing the chart does not populate those UI-managed connections. The main,
-4K, and anime instances remain separate Applications so their state and selected
-libraries can differ.
+## No search results: locate the failing hop
 
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=prowlarr` | `0.1.2` | `prowlarr` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `prowlarr` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/prowlarr/values.yaml
-
-[charts/prowlarr/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/prowlarr/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `podSecurityContext.fsGroup` | `1000` |
-| `env.PUID` | `1000` |
-| `env.PGID` | `1000` |
-| `env.TZ` | `Asia/Kolkata` |
-| `persistence.config.enabled` | `True` |
-| `persistence.config.size` | `256Mi` |
-| `persistence.config.storageClassName` | `longhorn` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `prowlarr.k8s.harish2k01.xyz` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+1. Search for the same title interactively in Prowlarr. If it fails here, inspect the indexer’s test/history response before changing Radarr or Sonarr.
+2. If Prowlarr finds releases but an automation application does not, check Settings → Apps for that instance, its sync settings and tags. Radarr uses port 7878; Sonarr uses 8989. `radarr4k` and `sonarranime` have their own endpoints and keys.
+3. In the affected automation application, check its indexer entry and rejection reasons. Category/profile restrictions can reject otherwise valid search results.
 
 ```sh
-argocd app get prowlarr
-argocd app diff prowlarr
-kubectl -n media get pods,services,pvc
+kubectl -n media get svc prowlarr flaresolverr radarr radarr4k sonarr sonarranime
+kubectl -n media get endpointslices -l kubernetes.io/service-name=prowlarr
+kubectl -n media logs deploy/prowlarr --tail=150
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Expect a Prowlarr endpoint on 9696. A failed HTTP request in logs is useful only with its destination and response: timeouts/DNS errors concern connectivity, 401/403 commonly concern credentials/access policy, and empty search results can be category/provider behavior. Do not publish URLs containing API keys.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## An indexer requires browser challenge handling
+
+FlareSolverr is available at `http://flaresolverr.media.svc.cluster.local:8191`. Check the indexer-proxy configuration and tag matching in Prowlarr before assuming this helper is used. FlareSolverr is not a general CAPTCHA bypass and the deployment sets `CAPTCHA_SOLVER=none`. See [FlareSolverr](Application-flaresolverr) to test the helper independently. Tor is a separate SOCKS service at `tor-proxy.media.svc.cluster.local:9150`; neither helper is automatically applied to every indexer.
+
+## UI or configuration database trouble
+
+```sh
+kubectl -n media get pvc prowlarr
+kubectl -n media exec deploy/prowlarr -- sh -c 'df -h /config; ls -ld /config'
+kubectl -n media describe pod -l app.kubernetes.io/instance=prowlarr
+kubectl -n media port-forward svc/prowlarr 19696:9696
+```
+
+The claim should be `Bound` and `/config` writable with space remaining. Port-forward gives `http://localhost:19696` while the command is running. If it works and the browser hostname fails, follow the HTTPRoute/Traefik branch. Database errors or a new setup wizard require preserving the original configuration claim and investigating it before rebuilding indexer entries.
+
+Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/prowlarr.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/prowlarr/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

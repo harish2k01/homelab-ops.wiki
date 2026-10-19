@@ -1,195 +1,49 @@
-# sonarqube
+# 🔎 SonarQube code analysis
 
-Code-quality service using a separately declared CloudNativePG PostgreSQL cluster.
+SonarQube Community runs at **https://sonarqube.k8s.harish2k01.xyz** in namespace `sonarqube`. CI scanners submit analysis, the compute engine processes it, and PostgreSQL stores results. A successful scanner upload does not mean its quality gate has finished.
 
-**Use:** In use.  
-**Namespace:** `sonarqube`. **Argo CD project:** `default`.
+## Server and database layout
 
-Application definition: [argocd-apps/sonarqube.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/sonarqube.yaml).
+HTTPRoute `sonarqube-sonarqube-http-route` → Service `sonarqube-sonarqube:9000` → StatefulSet `sonarqube-sonarqube`. JDBC points to `sonarqube-database-rw:5432/sonarqube`, managed by CloudNativePG Cluster `sonarqube-database`. Credentials come from `sonarqube-database-app`; this is not the chart's bundled database.
 
-## Database and readiness
+Server PVC `sonarqube-sonarqube` is 2Gi Longhorn; CNPG uses `sonarqube-database-1` (2Gi). The database has one instance, with no replica failover capacity. The server requests 2Gi memory with a 4Gi limit. Filesystem/sysctl initialization is enabled, so init-container failure can block startup before ordinary application logging. MCP and the optional Prometheus exporter/PodMonitor are disabled in the supplied values.
 
-The application runs in the `sonarqube` namespace. Its PostgreSQL cluster is
-declared separately in `manifests/sonarqube/database.yaml`, under CloudNativePG.
-The values expose JDBC override settings, persistence, probes, resource budgets,
-and the optional HTTPRoute/Ingress paths; their selected state is listed below.
-
-SonarQube startup can involve database migrations and search-engine readiness.
-The Deployment/StatefulSet being created is an earlier signal than the service
-becoming ready. Troubleshooting follows the application logs, PostgreSQL Cluster
-conditions, PVC binding, and the configured readiness/startup probes. The GitHub
-repository does not contain the contents of the SonarQube projects or their
-analysis history.
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://SonarSource.github.io/helm-chart-sonarqube | `chart=sonarqube` | `2026.4.0` | `sonarqube` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `sonarqube` |
-| 3 | https://github.com/harish2k01/homelab-ops | `path=manifests/sonarqube` | `main` | `sonarqube` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`, `ServerSideApply=true`.
-
-Ignored-difference rules are declared for:
-- gateway.networking.k8s.io/HTTPRoute sonarqube-sonarqube-http-route; paths: /spec/parentRefs/0/group, /spec/parentRefs/0/kind, /spec/rules/0/backendRefs/0/group, /spec/rules/0/backendRefs/0/kind, /spec/rules/0/backendRefs/0/weight
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/sonarqube/values.yaml
-
-[charts/sonarqube/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarqube/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `replicaCount` | `1` |
-| `deploymentStrategy.type` | `Recreate` |
-| `OpenShift.enabled` | `False` |
-| `OpenShift.route.enabled` | `False` |
-| `OpenShift.route.host` | `sonarqube.your-org.com` |
-| `OpenShift.route.path` | `/` |
-| `community.enabled` | `True` |
-| `image.repository` | `sonarqube` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `securityContext.fsGroup` | `0` |
-| `containerSecurityContext.allowPrivilegeEscalation` | `False` |
-| `containerSecurityContext.runAsNonRoot` | `True` |
-| `containerSecurityContext.runAsUser` | `1000` |
-| `containerSecurityContext.runAsGroup` | `0` |
-| `containerSecurityContext.seccompProfile.type` | `RuntimeDefault` |
-| `containerSecurityContext.capabilities.drop[0]` | `ALL` |
-| `service.type` | `ClusterIP` |
-| `service.externalPort` | `9000` |
-| `service.internalPort` | `9000` |
-| `networkPolicy.enabled` | `False` |
-| `ingress-nginx.enabled` | `False` |
-| `httproute.enabled` | `True` |
-| `httproute.gateway` | `traefik-gateway` |
-| `httproute.gatewayNamespace` | `traefik` |
-| `httproute.hostnames[0]` | `sonarqube.k8s.harish2k01.xyz` |
-| `ingress.enabled` | `False` |
-| `ingress.hosts[0].name` | `sonarqube.your-org.com` |
-| `initContainers.securityContext.allowPrivilegeEscalation` | `False` |
-| `initContainers.securityContext.runAsNonRoot` | `True` |
-| `initContainers.securityContext.runAsUser` | `1000` |
-| `initContainers.securityContext.runAsGroup` | `0` |
-| `initContainers.securityContext.seccompProfile.type` | `RuntimeDefault` |
-| `initContainers.securityContext.capabilities.drop[0]` | `ALL` |
-| `initContainers.securityContext.readOnlyRootFilesystem` | `True` |
-| `caCerts.enabled` | `False` |
-| `initSysctl.enabled` | `False` |
-| `initSysctl.securityContext.privileged` | `True` |
-| `initSysctl.securityContext.runAsUser` | `0` |
-| `initSysctl.securityContext.readOnlyRootFilesystem` | `True` |
-| `initFs.enabled` | `True` |
-| `initFs.securityContext.privileged` | `False` |
-| `initFs.securityContext.runAsNonRoot` | `False` |
-| `initFs.securityContext.runAsUser` | `0` |
-| `initFs.securityContext.runAsGroup` | `0` |
-| `initFs.securityContext.seccompProfile.type` | `RuntimeDefault` |
-| `initFs.securityContext.capabilities.drop[0]` | `ALL` |
-| `initFs.securityContext.capabilities.add[0]` | `CHOWN` |
-| `initFs.securityContext.readOnlyRootFilesystem` | `True` |
-| `prometheusExporter.enabled` | `False` |
-| `prometheusMonitoring.podMonitor.enabled` | `False` |
-| `prometheusMonitoring.podMonitor.interval` | `30s` |
-| `resources.limits.cpu` | `800m` |
-| `resources.limits.memory` | `4Gi` |
-| `resources.limits.ephemeral-storage` | `10Gi` |
-| `resources.requests.cpu` | `400m` |
-| `resources.requests.memory` | `2Gi` |
-| `resources.requests.ephemeral-storage` | `2Gi` |
-| `persistence.enabled` | `True` |
-| `persistence.storageClass` | `longhorn` |
-| `persistence.accessMode` | `ReadWriteOnce` |
-| `persistence.size` | `2Gi` |
-| `persistence.uid` | `1000` |
-| `persistence.guid` | `0` |
-| `jdbcOverwrite.enabled` | `True` |
-| `tests.enabled` | `True` |
-| `tests.resources.requests.cpu` | `500m` |
-| `tests.resources.requests.memory` | `200M` |
-| `tests.resources.requests.ephemeral-storage` | `100M` |
-| `tests.resources.limits.cpu` | `500m` |
-| `tests.resources.limits.memory` | `200M` |
-| `tests.resources.limits.ephemeral-storage` | `1000M` |
-| `mcp.enabled` | `False` |
-| `mcp.image.repository` | `sonarsource/sonarqube-mcp` |
-| `mcp.image.tag` | `1.22.0.3040` |
-| `mcp.image.pullPolicy` | `IfNotPresent` |
-| `mcp.port` | `8080` |
-| `mcp.persistence.enabled` | `True` |
-| `mcp.persistence.accessMode` | `ReadWriteOnce` |
-| `mcp.persistence.size` | `1Gi` |
-| `mcp.containerSecurityContext.allowPrivilegeEscalation` | `False` |
-| `mcp.containerSecurityContext.runAsNonRoot` | `True` |
-| `mcp.containerSecurityContext.runAsUser` | `1000` |
-| `mcp.containerSecurityContext.runAsGroup` | `0` |
-| `mcp.containerSecurityContext.seccompProfile.type` | `RuntimeDefault` |
-| `mcp.containerSecurityContext.capabilities.drop[0]` | `ALL` |
-| `mcp.tls.enabled` | `False` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `OpenShift.enabled`
-- `OpenShift.route.enabled`
-- `caCerts.enabled`
-- `ingress-nginx.enabled`
-- `ingress.enabled`
-- `initSysctl.enabled`
-- `mcp.enabled`
-- `mcp.tls.enabled`
-- `networkPolicy.enabled`
-- `prometheusExporter.enabled`
-- `prometheusMonitoring.podMonitor.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `affinity`
-- `ingress.annotations`
-- `ingress.tls`
-- `initContainers.resources`
-- `mcp.resources`
-- `nodeSelector`
-- `tolerations`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| Cluster | `sonarqube-database` | CloudNativePG PostgreSQL cluster; instances: 1; storage: {'size': '2Gi', 'storageClass': 'longhorn'} | [manifests/sonarqube/database.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/sonarqube/database.yaml) |
-
-## Operations
+## Server will not become ready
 
 ```sh
-argocd app get sonarqube
-argocd app diff sonarqube
-kubectl -n sonarqube get pods,services,pvc
+kubectl -n sonarqube get statefulset sonarqube-sonarqube
+kubectl -n sonarqube describe pod sonarqube-sonarqube-0
+kubectl -n sonarqube logs sonarqube-sonarqube-0 --all-containers --tail=120
+kubectl -n sonarqube get cluster sonarqube-database
+kubectl -n sonarqube logs sonarqube-database-1 -c postgres --tail=100
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Check init-container status first. Permission/sysctl errors call for initialization/node prerequisites; JDBC errors call for the CNPG primary and Secret reference. `OOMKilled` calls for memory/JVM workload review. Search/Elasticsearch failures appear separately from PostgreSQL errors.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+```sh
+kubectl -n sonarqube get pvc sonarqube-sonarqube sonarqube-database-1
+kubectl -n sonarqube get endpointslice -l kubernetes.io/service-name=sonarqube-database-rw
+```
+
+Both claims should be Bound and the primary endpoint ready. If the database is recovering, establish its recovery result before repeatedly restarting SonarQube.
+
+## Scans upload but the quality gate stalls
+
+Open Background Tasks for the affected project and match the CI task ID. Queued tasks point to compute capacity; failed tasks have a server-side error; completed tasks without a reported gate point to CI polling/webhooks/integration setup. Tokens, project bindings, and webhooks are application state, not established by chart installation.
+
+```sh
+kubectl -n sonarqube logs statefulset/sonarqube-sonarqube --tail=200
+kubectl -n sonarqube port-forward service/sonarqube-sonarqube 9000:9000
+```
+
+Open `http://127.0.0.1:9000` to separate the server from Traefik/Cloudflare. If direct access works, inspect the HTTPRoute conditions before changing scanner credentials.
+
+## Upgrade and restore
+
+Take a database-consistent backup before an upgrade that may migrate schema. Restore PostgreSQL and a compatible server version together, preserve credentials/settings, and allow search indexes to rebuild as needed. The server PVC does not contain the project database. Check [Live storage reference](Live-storage-reference): a Bound claim/CNPG definition does not prove a tested backup schedule.
+
+## Configuration sources
+
+- [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/sonarqube.yaml).
+- [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarqube/values.yaml).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/sonarqube).

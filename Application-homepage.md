@@ -1,103 +1,30 @@
-# homepage
+# 🏠 Homepage
 
-Service-discovery and homelab landing dashboard configured through its chart values.
+Homepage is the service landing page at **https://skynet.k8s.harish2k01.xyz**. Traefik routes to `homepage/homepage:3000`. Its Kubernetes integration has RBAC for Gateway API discovery and metrics.
 
-**Use:** In use.  
-**Namespace:** `homepage`. **Argo CD project:** `default`.
+The important local choice is **homepage.config.enabled: false**: the chart does not supply the complete dashboard configuration. A **128 MiB Longhorn** volume mounted at **/app/config** keeps the application configuration; its `images` subdirectory is also mounted at `/app/public/images`. These persisted files explain why restoring Helm values alone may not restore tiles, widgets, or custom artwork.
 
-Application definition: [argocd-apps/homepage.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/homepage.yaml).
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=homepage` | `0.1.0` | `homepage` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `homepage` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/homepage/values.yaml
-
-[charts/homepage/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/homepage/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `replicaCount` | `1` |
-| `image.repository` | `ghcr.io/gethomepage/homepage` |
-| `image.tag` | `v1.13.1` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `podSecurityContext.fsGroup` | `1000` |
-| `env.TZ` | `Asia/Kolkata` |
-| `env.PUID` | `1000` |
-| `env.PGID` | `1000` |
-| `homepage.config.enabled` | `False` |
-| `persistence.config.enabled` | `True` |
-| `persistence.config.size` | `128Mi` |
-| `persistence.config.storageClassName` | `longhorn` |
-| `persistence.config.mountPath` | `/app/config` |
-| `extraVolumeMounts[0].mountPath` | `/app/public/images` |
-| `service.type` | `ClusterIP` |
-| `service.port` | `3000` |
-| `ingress.enabled` | `False` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `skynet.k8s.harish2k01.xyz` |
-| `httpRoute.rules[0].matches[0].path.type` | `PathPrefix` |
-| `httpRoute.rules[0].matches[0].path.value` | `/` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `homepage.config.enabled`
-- `ingress.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `affinity`
-- `nodeSelector`
-- `resources`
-- `tolerations`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+## When the dashboard rejects a hostname
 
 ```sh
-argocd app get homepage
-argocd app diff homepage
-kubectl -n homepage get pods,services,pvc
+kubectl -n homepage logs deployment/homepage --tail=100
+kubectl -n homepage describe httproute homepage
+curl -I --resolve skynet.k8s.harish2k01.xyz:443:10.10.10.252 https://skynet.k8s.harish2k01.xyz/
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+The allowed host is `skynet.k8s.harish2k01.xyz`. An IP URL or different hostname can fail the application's host validation even with a healthy pod. Use the correct hostname rather than weakening validation during diagnosis.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## When tiles or widgets disappear
+
+```sh
+kubectl -n homepage get deployment homepage
+kubectl -n homepage get pvc
+kubectl -n homepage describe deployment homepage
+kubectl -n homepage logs deployment/homepage --tail=100
+```
+
+Confirm the config claim is bound/mounted and inspect parse errors. A widget failure can be its target app's API or credentials, even when Homepage is healthy. Kubernetes discovery failures should be checked against its service-account RBAC and route annotations.
+
+Before rebuilding or migrating, preserve the configuration directory and images with the established backup procedure; do not assume Argo can regenerate them. Keep widget secrets out of the wiki. If the claim is unavailable, follow [Longhorn](Application-longhorn) rather than generating a new empty configuration.
+
+Sources: [values and route settings](https://github.com/harish2k01/homelab-ops/blob/main/charts/homepage/values.yaml).

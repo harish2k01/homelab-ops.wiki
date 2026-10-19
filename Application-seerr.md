@@ -1,94 +1,54 @@
-# seerr
+# 🎟️ Seerr — requests and automation handoff
 
-Media request management UI; application-level media-server and automation connections are managed separately from chart deployment.
+Seerr is the request front end at the historical hostname `jellyseerr`. It sends approved requests to configured Radarr/Sonarr servers; it does not itself download or import files. Its 128Mi configuration volume contains the application’s own settings and request state.
 
-**Use:** In use.  
-**Namespace:** `media`. **Argo CD project:** `default`.
+## Connection and storage reference
 
-Application definition: [argocd-apps/seerr.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/seerr.yaml).
+| Item | Address or setting |
+| --- | --- |
+| Namespace / workload | `media` / Deployment `seerr` |
+| Internal endpoint | `http://seerr.media.svc.cluster.local:5055` |
+| Browser access | `https://jellyseerr.k8s.harish2k01.xyz` |
+| Configuration | `seerr` Longhorn claim, 128Mi, mounted at `/app/config` |
 
-## Place in the media workflow
+## How this deployment is arranged
 
-This workload runs in the shared `media` namespace. Its image, HTTP exposure,
-configuration persistence, and resource budget are recorded in the values below.
-The shared storage layer is explained in [Media services](Media-services) and
-[Storage and databases](Storage-and-databases).
+The historical `jellyseerr` hostname points to the `seerr` Service. Its 128Mi claim is mounted at **`/app/config`**, unlike the `/config` path used by most of the media apps. Configure the media-server connection and separate automation targets in the UI, including their default profiles/root folders; Helm deploys the front end without entering those settings.
 
-Kubernetes supplies deployment and network endpoints. Indexer accounts, download
-client connections, library paths, API keys, subtitle providers, and request-server
-connections configured inside the application are a separate integration layer.
-Installing the chart does not populate those UI-managed connections. The main,
-4K, and anime instances remain separate Applications so their state and selected
-libraries can differ.
+## Request approved but nothing downloads
 
-## Sources and rendering
+Open the request details and determine which automation instance received it. Then look for that title in the target Radarr/Sonarr UI. If absent, inspect Seerr’s server connection test and logs. If present, continue in the relevant [Radarr](Application-radarr), [Radarr 4K](Application-radarr4k), [Sonarr](Application-sonarr), or [Sonarr Anime](Application-sonarranime) runbook rather than resubmitting the request.
 
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=seerr` | `0.1.2` | `seerr` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `seerr` |
+| Server | Internal URL to check in Seerr |
+| --- | --- |
+| Main movies | `http://radarr.media.svc.cluster.local:7878` |
+| UHD movies | `http://radarr4k.media.svc.cluster.local:7878` |
+| Main series | `http://sonarr.media.svc.cluster.local:8989` |
+| Anime | `http://sonarranime.media.svc.cluster.local:8989` |
 
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/seerr/values.yaml
-
-[charts/seerr/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/seerr/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `podSecurityContext.fsGroup` | `1000` |
-| `env.TZ` | `Asia/Kolkata` |
-| `env.PORT` | `5055` |
-| `persistence.config.enabled` | `True` |
-| `persistence.config.size` | `128Mi` |
-| `persistence.config.storageClassName` | `longhorn` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `jellyseerr.k8s.harish2k01.xyz` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+Verify the selected default server, quality profile, root folder and any 4K selection in Seerr. These settings are not populated by Helm values. A connection test can pass while a request uses an unintended profile or instance.
 
 ```sh
-argocd app get seerr
-argocd app diff seerr
-kubectl -n media get pods,services,pvc
+kubectl -n media logs deploy/seerr --tail=150
+kubectl -n media get svc seerr radarr radarr4k sonarr sonarranime
+kubectl -n media get endpointslices -l kubernetes.io/service-name=seerr
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Expect a ready Seerr endpoint on 5055. Read the target-server error around the failed request: authorization failures require checking that target’s API key locally; missing root folders/profiles require correcting the selected target settings. Do not print keys in diagnostic commands.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## Media-server login, availability or library status is wrong
+
+Check the media-server URL configured inside Seerr and test it from Seerr’s settings. Jellyfin is declared in this repository but was absent from the captured Kubernetes Application, pod and Service inventory on 19 October; do not assume `jellyfin.media.svc.cluster.local` currently resolves. If Seerr uses a different Jellyfin server, follow that configured endpoint. Use [Jellyfin](Application-jellyfin) for the declared deployment and path mapping. Library scans and availability synchronization are application tasks, separate from Kubernetes readiness.
+
+## Front end fails or requests disappear
+
+```sh
+kubectl -n media get pods -l app.kubernetes.io/instance=seerr
+kubectl -n media get pvc seerr
+kubectl -n media exec deploy/seerr -- sh -c 'df -h /app/config; ls -ld /app/config'
+kubectl -n media port-forward svc/seerr 15055:5055
+```
+
+Expect the claim `Bound` and `/app/config` mounted with free space. Test `http://localhost:15055` while port-forward runs. If it works, investigate HTTPRoute `seerr` and hostname `jellyseerr.k8s.harish2k01.xyz`; if not, inspect pod logs/readiness and the configuration volume. Preserve the original claim when investigating missing request history.
+
+Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/seerr.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/seerr/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

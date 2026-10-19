@@ -1,61 +1,26 @@
-# grafana-dashboards
+# 📊 Dashboard provisioning
 
-Deploys the local chart and its dashboard provisioning/configuration resources; separate dashboard Git Sync is documented under observability.
+This local chart turns JSON files under **charts/grafana-dashboards/dashboards/&lt;folder&gt;/** into ConfigMaps. It labels them **grafana_dashboard: "1"** and annotates **grafana_folder**. The Grafana sidecar in `monitoring/kube-prometheus-stack-grafana` watches those labels across namespaces and provisions the files into Grafana.
 
-**Use:** In use.  
-**Namespace:** `monitoring`. **Argo CD project:** `default`.
+There is also a separate maintained **grafana-dashboards** Git repository connected through Grafana Git Sync. These are two delivery paths. Editing one does not update a dashboard owned by the other.
 
-Application definition: [argocd-apps/grafana-dashboards.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/grafana-dashboards.yaml).
+The dedicated `grafana-dashboards` Argo Application was absent from the live inventory, although its declaration is maintained in this repository. Do not assume it is syncing merely because Grafana itself is healthy, or activate it blindly during an incident.
 
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://github.com/harish2k01/homelab-ops | `path=charts/grafana-dashboards` | `main` | `grafana-dashboards` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/grafana-dashboards/values.yaml
-
-[charts/grafana-dashboards/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/grafana-dashboards/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| — | No additional supported scalar settings extracted; see linked source |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+## When a dashboard is missing or an edit never appears
 
 ```sh
-argocd app get grafana-dashboards
-argocd app diff grafana-dashboards
-kubectl -n monitoring get pods,services,pvc
+kubectl -n argocd get application grafana-dashboards
+kubectl get configmap -A -l grafana_dashboard=1
+kubectl -n monitoring get pod -l app.kubernetes.io/name=grafana
+kubectl -n monitoring get deployment kube-prometheus-stack-grafana -o jsonpath='{.spec.template.spec.containers[*].name}'
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+First identify whether the dashboard belongs to a chart ConfigMap or Grafana Git Sync. For ConfigMaps, verify the expected JSON key, sidecar label, and folder annotation. Read the dashboard sidecar's logs using its container name from the last command. For Git Sync, inspect that connection's status and expected branch/path in Grafana.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## When the dashboard loads but panels are empty
+
+Check the panel's data source, time range, metric labels, and query against Prometheus. A successfully provisioned JSON file does not prove its metrics exist. For SSD dashboards, also check [SMART collection](Application-smartctl-exporter).
+
+The sidecar provider disables UI updates; fix a chart-owned dashboard in Git. Export any intentional UI edits before resolving provisioning conflicts. Grafana's Longhorn volume stores UI state, while Git remains the source for provisioned dashboard definitions.
+
+Sources: [chart](https://github.com/harish2k01/homelab-ops/tree/main/charts/grafana-dashboards), [maintained dashboards](https://github.com/harish2k01/grafana-dashboards), [Observability](Observability).

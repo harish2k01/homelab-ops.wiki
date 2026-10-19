@@ -1,8 +1,15 @@
-# Secrets and identity
+# 🔐 Secrets and service identities
+
+Applications receive credentials through Kubernetes Secret references. Sealed
+Secrets supplies the active Git-to-cluster delivery path: encrypted objects can
+be committed, while the controller decrypts them inside the cluster. A missing
+Secret, a failed decryption, and a credential rejected by its external service
+are different incidents. This chapter follows those boundaries and explains
+which identity authorizes GitHub, Argo CD, and application operations.
 
 ## Current secrets path
 
-Sealed Secrets is the active Git-to-Kubernetes secrets mechanism. Its controller is deployed in `kube-system` with fullname `sealed-secrets-controller` and key Secret name `sealed-secrets-key`. Encrypted SealedSecret objects accompany application resources, and the controller produces the Kubernetes Secrets consumed by pods and operators. Some charts, including Cloudflared, embed the encrypted SealedSecret declaration in values rather than a separate manifest directory.
+Sealed Secrets is the active Git-to-Kubernetes secrets mechanism. Its controller is deployed in `kube-system` with fullname `sealed-secrets-controller` and key Secret **prefix** `sealed-secrets-key`, verified from its `--key-prefix` argument. This is not a claim that there is exactly one Secret with that fixed name; key rotation can create multiple key resources. Encrypted SealedSecret objects accompany application resources, and the controller produces the Kubernetes Secrets consumed by pods and operators. Some charts, including Cloudflared, embed the encrypted SealedSecret declaration in values rather than a separate manifest directory.
 
 Applications reference Secret names and key names through `secretKeyRef`, existing-secret chart options, or operator resources. Examples include `immich-db-secret`, `grafana-admin-secret`, `arc-github-app`, Cloudflare DNS credentials, and tunnel authentication. These names explain the wiring; the plaintext and encrypted payloads are omitted here. A Secret reference does not cause Kubernetes to create that Secret automatically.
 
@@ -19,6 +26,22 @@ The staged `ClusterSecretStore` named `vault` points at `http://vault.hashicorp-
 Adopting this path later requires both the operator resources and Vault-side policy, authentication, storage, and recovery configuration. Preserve the existing active Secret producer until consumers have a working replacement; two controllers writing the same Secret would create ambiguous ownership.
 
 ## Identity boundaries
+
+The live Argo CD ConfigMap enables separate API-key accounts
+`gitops-preview` and `gitops-pr-deployer`. The deployer RBAC observed during the
+audit allows Application get/create/update/sync/delete for `default/*`. It did
+not yet grant `projects, get, default`, which caused the first new reconciliation
+run to stop before applying an Application definition. The scoped project-read
+grant is proposed in [PR #266](https://github.com/harish2k01/homelab-ops/pull/266),
+which was still pending during this snapshot; check the deployed ConfigMap
+before assuming a merged policy is already active. Keep preview access read-only
+and preserve the deployment credential's `olympus` environment scope.
+
+The `olympus` GitHub environment still had its required-reviewer gate during the
+migration. A workflow's intended merge-authorizes-release policy does not remove
+that external setting. Both the environment setting and deployed Argo CD RBAC
+need to match the selected release policy. See [GitOps workflows](GitOps-workflows)
+and [Live cluster status](Live-cluster-status).
 
 The ARC runner controller uses a GitHub App Secret to register repository-scoped runners. Release/version updates also depend on GitHub App authorization in their calling workflow. Kubernetes ServiceAccounts and RBAC authorize controller/API access inside the cluster; they are different identities from a GitHub App installation.
 

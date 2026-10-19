@@ -1,56 +1,31 @@
-# infra
+# 🗂️ Shared media infrastructure
 
-Shared Kustomize application. Its root currently includes the media overlay and shared media storage resources.
+The `infra` Argo Application applies the repository's Kustomize root under **infra/**. Its critical shared resource is the media NAS volume: PV **media-vault-pv** → PVC **media/media-vault-pvc** → NFS **10.10.10.104:/mnt/MasterPool/Vault**.
 
-**Use:** In use.  
-**Namespace:** `argocd`. **Argo CD project:** `default`.
+The volume is **1 TiB**, **ReadWriteMany**, explicitly bound by `volumeName`, with an empty `storageClassName` and **Retain** reclaim policy. It supplies common storage to the media stack. Media application config/database claims are separate; a healthy config disk does not prove the shared library is mounted.
 
-Application definition: [argocd-apps/infra.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/infra.yaml).
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://github.com/harish2k01/homelab-ops | `path=infra` | `main` | `infra` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-Ignored-difference rules are declared for:
-- cert-manager.io/CertificateRequest all matching resources; paths: resource-level rule
-- acme.cert-manager.io/Order all matching resources; paths: resource-level rule
-- acme.cert-manager.io/Challenge all matching resources; paths: resource-level rule
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-This Application deploys repository manifests directly; it has no separate Helm values file.
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| PersistentVolume | `media-vault-pv` | storageClassName: ; accessModes: ['ReadWriteMany']; persistentVolumeReclaimPolicy: Retain; Capacity: {'storage': '1Ti'}; CSI driver: nfs.csi.k8s.io | [infra/media/media-vault-pv.yaml](https://github.com/harish2k01/homelab-ops/blob/main/infra/media/media-vault-pv.yaml) |
-| PersistentVolumeClaim | `media-vault-pvc` | storageClassName: ; accessModes: ['ReadWriteMany']; Capacity: {'storage': '1Ti'} | [infra/media/media-vault-pvc.yaml](https://github.com/harish2k01/homelab-ops/blob/main/infra/media/media-vault-pvc.yaml) |
-
-## Operations
+## When several media apps fail together
 
 ```sh
-argocd app get infra
-argocd app diff infra
-kubectl -n argocd get pods,services,pvc
+kubectl -n argocd describe application infra
+kubectl get pv media-vault-pv
+kubectl -n media get pvc media-vault-pvc
+kubectl -n media get pods -o wide
+kubectl -n media get events --sort-by=.lastTimestamp
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Expect the PV and claim to be Bound to each other. If every consumer has mount failures, inspect NFS server/export access and [NFS CSI](Application-csi-driver-nfs). If only one app fails, inspect that pod's mountPath/subPath and process UID/GID instead of changing the common PV.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## When Argo reports a Kustomize or ownership problem
+
+```sh
+kubectl kustomize infra
+argocd app get infra
+argocd app diff infra
+```
+
+Run the render command from the repository root. Check `infra/kustomization.yaml` and its referenced media resources. The Application's destination namespace is not evidence that all its objects live in `argocd`; the PVC explicitly lives in `media`, and the PV is cluster-scoped.
+
+Before any PV/PVC rebinding, identify every consumer and establish a NAS snapshot/backup. Retain protects against automatic data reclamation after claim deletion, but does not preserve the claim binding or protect the export from application deletion. Fix the source manifests and reconcile through the normal GitOps process.
+
+Sources: [infra root](https://github.com/harish2k01/homelab-ops/tree/main/infra), [media guide](Media-services), [storage reference](Live-storage-reference).

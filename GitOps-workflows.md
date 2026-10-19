@@ -1,6 +1,13 @@
-# GitOps workflow update
+# ⚙️ GitOps workflows
 
-This page describes the prepared delivery implementation in [PR #265](https://github.com/harish2k01/homelab-ops/pull/265), on `codex/gitops-deployment-plan`. It is pending merge and activation. [Current GitOps workflows](Current-GitOps-workflows) documents the accepted pipeline before this change.
+The delivery overhaul in [PR #265](https://github.com/harish2k01/homelab-ops/pull/265) was merged on 19 October 2026. This page describes that implementation and its current activation state. [Historical pipeline](Current-GitOps-workflows) preserves the behavior before the overhaul.
+
+The live `olympus` environment still requires a reviewer. The first reconciliation
+run failed before applying an Application because `gitops-pr-deployer` lacked
+`projects, get, default`. [PR #266](https://github.com/harish2k01/homelab-ops/pull/266)
+adds that scoped permission and moves planning ahead of the environment gate.
+Until the follow-up is merged, even an empty plan enters the protected deployment
+job. Existing approval rules are not removed by that follow-up.
 
 The preview and reconciliation scripts share an Application planner in
 `.github/scripts/gitops.py`. The planner evaluates both the previous and proposed
@@ -105,6 +112,18 @@ the reconciliation report, and direct image-version updates receive workflow
 summaries. A manual `reconcile_all` dispatch is an explicit full reconciliation,
 including currently absent declared Applications; it defaults to false.
 
+### No-op planning follow-up
+
+PR #266 adds an ARC planning job without the deployment environment or cluster
+credentials. It uses the shared planner in dry-run mode. No affected Applications
+means `deploy` is skipped: no environment approval is requested, a no-change
+report is published, and the successful cursor advances only for the checked
+event revision. Invalid plans fail before approval. Affected Applications,
+including pending work from failed runs, still enter `olympus` and follow its
+reviewer protection. A values-file edit can count as affected work even if Argo
+has already auto-synced it; this is Application planning, not a bypass based on
+cached live health.
+
 ## Dependencies and removals
 
 `gitops-policy.yaml` defines named Application dependencies and deletion decisions:
@@ -141,7 +160,8 @@ environment retains reviewers, GitHub still holds its deployment jobs for approv
 
 The preview account needs Application list/get, live-manifest access, and cluster
 get access for capability discovery. The deployment account needs Application
-get/create/update/sync/delete access for managed Applications. The GitHub App needs
+get/create/update/sync/delete access for managed Applications and get access to
+their AppProject (currently `default`). The GitHub App needs
 PR comment write access. The image updater uses its caller's GitHub App to commit
 published image identities and remains a trusted release route.
 

@@ -1,98 +1,52 @@
-# sonarr
+# 📺 Sonarr — series downloads and episode import
 
-Series-library automation for the main media collection.
+Sonarr manages the regular series library: it searches through configured indexers, sends selected releases to qBittorrent, then imports completed files from the shared filesystem. This instance has a separate configuration database from `sonarranime`. Check the instance selected by Seerr before investigating a missing request.
 
-**Use:** In use.  
-**Namespace:** `media`. **Argo CD project:** `default`.
+## Connection and storage reference
 
-Application definition: [argocd-apps/sonarr.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/sonarr.yaml).
+| Item | Address or setting |
+| --- | --- |
+| Namespace / workload | `media` / Deployment `sonarr` |
+| Internal endpoint | `http://sonarr.media.svc.cluster.local:8989` |
+| Browser access | `https://sonarr.k8s.harish2k01.xyz` |
+| Configuration | `sonarr` Longhorn claim, 512Mi, mounted at `/config` |
+| Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
+| File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
-## Place in the media workflow
+## How this deployment is arranged
 
-This workload runs in the shared `media` namespace. Its image, HTTP exposure,
-configuration persistence, and resource budget are recorded in the values below.
-The shared storage layer is explained in [Media services](Media-services) and
-[Storage and databases](Storage-and-databases).
+The 512Mi configuration database tracks series, episode monitoring and download history. Select the regular-series root folder under `/vault/Shows`, configure Prowlarr indexers and add qBittorrent with the intended category. This namespace-wide media mount does not merge the state or profiles of the separate anime instance.
 
-Kubernetes supplies deployment and network endpoints. Indexer accounts, download
-client connections, library paths, API keys, subtitle providers, and request-server
-connections configured inside the application are a separate integration layer.
-Installing the chart does not populate those UI-managed connections. The main,
-4K, and anime instances remain separate Applications so their state and selected
-libraries can differ.
+## A request never appears or a search finds nothing
 
-## Sources and rendering
+1. Open `Series` in this instance. If the title is absent, check Seerr’s configured target server, selected profile and root folder. A successful HTTP connection to Seerr does not mean the request reached this database.
+2. If the title exists, inspect its monitoring state and perform an interactive search. An unmonitored title or rejected quality/language profile is an application decision.
+3. In Settings → Indexers, run the connection test. Prowlarr is `http://prowlarr.media.svc.cluster.local:9696`; check [Prowlarr](Application-prowlarr) if indexers are missing or unavailable. API keys must match this specific instance.
 
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=sonarr` | `0.1.2` | `sonarr` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `sonarr` |
+## Download completes but import fails
 
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/sonarr/values.yaml
-
-[charts/sonarr/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarr/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `podSecurityContext.fsGroup` | `1000` |
-| `env.PUID` | `1000` |
-| `env.PGID` | `1000` |
-| `env.TZ` | `Asia/Kolkata` |
-| `persistence.config.enabled` | `True` |
-| `persistence.config.size` | `512Mi` |
-| `persistence.config.storageClassName` | `longhorn` |
-| `media.enabled` | `True` |
-| `media.existingClaim` | `media-vault-pvc` |
-| `media.mountPath` | `/vault` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `sonarr.k8s.harish2k01.xyz` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+The download client is `http://qbittorrent.media.svc.cluster.local:8080`. Its completed-download path must also exist under `/vault` in this pod. Read the exact path from Activity → Queue → warning details and compare it with qBittorrent’s save path. Do not assume a path under `/downloads` exists here.
 
 ```sh
-argocd app get sonarr
-argocd app diff sonarr
-kubectl -n media get pods,services,pvc
+kubectl -n media get pods -l app.kubernetes.io/instance=sonarr
+kubectl -n media exec deploy/sonarr -- sh -c 'id; df -h /vault /config; ls -ld /vault /vault/Shows; test -r /vault && echo media-readable; test -w /vault && echo media-writable'
+kubectl -n media exec deploy/qbittorrent -- sh -c 'id; ls -ld /vault /vault/Shows'
+kubectl -n media logs deploy/sonarr --tail=150
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Both pods should see the same directory tree and UID/GID 1000. `media-readable` and `media-writable` establish access to the mount root; check the actual completed-file parent directory too. A root-level test can pass while a nested directory has the wrong ownership. `Permission denied` during rename/import points to NFS ownership or directory permissions; a nonexistent path points to save-path/root-folder configuration. Compare the original file path before adding remote path mappings, because both applications already share `/vault`.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+If a torrent is still seeding, import may use hardlinks or copy behavior according to application settings. Shared claim access permits this layout but does not prove hardlinking is enabled. Do not delete the source download to clear the warning.
+
+## UI fails or configuration disappears
+
+```sh
+kubectl -n media get svc sonarr
+kubectl -n media get endpointslices -l kubernetes.io/service-name=sonarr
+kubectl -n media get pvc sonarr media-vault-pvc
+kubectl -n media describe pod -l app.kubernetes.io/instance=sonarr
+```
+
+Expect a ready endpoint on port 8989 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `sonarr` concerns its Longhorn configuration database; a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
+
+Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/sonarr.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarr/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

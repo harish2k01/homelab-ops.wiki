@@ -1,4 +1,23 @@
-# Observability
+# 📊 Metrics, logs, dashboards, and alerts
+
+Metrics and logs use separate pipelines. Prometheus answers questions about
+resource use and availability; Loki stores application logs collected by Alloy.
+Grafana queries both. Start with the pipeline for the missing signal, then follow
+it from producer through discovery/ingestion to the dashboard or alert.
+
+```mermaid
+flowchart LR
+    Exporters[Exporters and app metrics] --> Discovery[ServiceMonitor / PodMonitor / ScrapeConfig]
+    Discovery --> Prom[Prometheus]
+    Prom --> Grafana[Grafana dashboards]
+    Prom --> Alerts[Alertmanager / notification integration]
+    Pods[Pod log streams] --> Alloy[Alloy discovery and log collection]
+    Alloy --> Loki[Loki]
+    Loki --> Grafana
+```
+
+The [dated monitoring checks](Live-cluster-status) record current inventory and
+known issues. The procedures here explain how to verify the pipeline yourself.
 
 ## Metrics, rules, and notifications
 
@@ -20,7 +39,7 @@ Alloy discovery and Loki ingestion are distinct from Prometheus metrics collecti
 
 There are two dashboard delivery paths:
 
-1. The local `grafana-dashboards` chart creates ConfigMaps from JSON under this repository. Grafana's dashboard sidecar searches all namespaces for label `grafana_dashboard: "1"`; annotation `grafana_folder` chooses the folder. Chart dashboards and the stack's default dashboards remain provisioned this way.
+1. The local `grafana-dashboards` chart declares ConfigMaps from JSON under this repository. Grafana's dashboard sidecar searches all namespaces for label `grafana_dashboard: "1"`; annotation `grafana_folder` chooses the folder. The dedicated `grafana-dashboards` Argo CD Application was absent from the live inventory on 19 October; that does not establish whether individual dashboard ConfigMaps are absent or managed through another path. The stack also provisions its own dashboards.
 2. Grafana Git Sync uses the separate [grafana-dashboards repository](https://github.com/harish2k01/grafana-dashboards), including `Infra/ssd-health.json`, for the maintained homelab dashboards. Its connection and application UI state are not fully declared by the Helm values here.
 
 The stack provisions Prometheus and Alertmanager data sources. `grafana.additionalDataSources` is empty in this values file; that is not evidence that no other data sources exist in the Grafana UI. Provisioned dashboard UI updates are disabled for the sidecar provider, so edit the appropriate source repository rather than relying on a UI save to change its declared definition.
@@ -39,3 +58,40 @@ kubectl -n monitoring get prometheus -o jsonpath='{range .items[*]}{.metadata.na
 Use the Prometheus Targets and Rules pages to validate loaded configuration, current scrape errors, and rule evaluation. Verify Grafana panel queries against current series and data sources after importing or syncing a dashboard. JSON validation and an Argo CD Synced state do not establish successful panel rendering.
 
 Sources: [stack values](https://github.com/harish2k01/homelab-ops/blob/main/charts/kube-prometheus-stack/values.yaml), [monitoring resources](https://github.com/harish2k01/homelab-ops/tree/main/manifests/kube-prometheus-stack), [Alloy values](https://github.com/harish2k01/homelab-ops/blob/main/charts/alloy/values.yaml), [Loki values](https://github.com/harish2k01/homelab-ops/blob/main/charts/loki/values.yaml), [local dashboard chart](https://github.com/harish2k01/homelab-ops/tree/main/charts/grafana-dashboards), [Uptime Kuma scrape configuration](https://github.com/harish2k01/homelab-ops/tree/main/manifests/uptime-kuma).
+
+## Known incident: Alloy readiness and missing log streams
+
+`monitoring/alloy-sjkzn` on node `apollo` was running but unready. Its readiness
+request to `http://10.244.0.157:12345/-/ready` repeatedly timed out. The event
+series began **18 October at 01:52 IST** and had reached **15,056 occurrences**
+by 19 October at 17:11 IST. This is a persistent issue, not a newly starting pod
+being mistaken for an outage.
+
+The narrow log sample showed Kubernetes log-tail requests timing out and
+client-side API throttling waits, including waits over a minute. Its CPU limit
+is `250m`; a metrics snapshot observed that container at `250m`, while the other
+two Alloy containers were around `14–19m`. Prometheus independently reported CPU
+throttling. These are useful pressure signals; they do not establish a single
+root cause.
+
+The live `alloy` ConfigMap uses cluster-wide pod discovery and
+`loki.source.kubernetes`, with neither a node-name filter nor pipeline clustering
+to partition targets across the three DaemonSet replicas. It excludes
+`kube-system` and `monitoring`, and enables debug logging. Review target
+partitioning, duplicate log collection, API client load, and CPU limits together
+before selecting a change. Increasing the readiness timeout alone would leave
+the log-tail failures unexplained.
+
+```sh
+kubectl -n monitoring get daemonset alloy
+kubectl -n monitoring get pod alloy-sjkzn -o wide
+kubectl -n monitoring get events --field-selector involvedObject.name=alloy-sjkzn
+kubectl -n monitoring logs alloy-sjkzn -c alloy --tail=50
+kubectl -n monitoring top pod --containers
+```
+
+The SMART exporter also had intermittent historical readiness timeouts in its
+event history, but both exporter pods were ready at the audit. That history is
+not evidence of a current exporter outage. See [Live cluster status](Live-cluster-status),
+[Live network reference](Live-network-reference), and
+[Live storage reference](Live-storage-reference) for the related snapshot.

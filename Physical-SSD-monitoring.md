@@ -1,4 +1,21 @@
-# Physical SSD monitoring
+# 💽 Physical SSD monitoring
+
+## Live coverage: 19 October 2026 (IST)
+
+The `monitoring/smartctl-exporter` DaemonSet was **2/2 ready and available**. Its pods were Running with both `exporter` and `extended` containers ready and zero restarts: `smartctl-exporter-95p2w` on `hermes` and `smartctl-exporter-h8vg7` on `athena`. The live images were `quay.io/prometheuscommunity/smartctl-exporter:v0.14.0` and `python:3.13.7-alpine3.22`.
+
+| Node / internal IP | Hardware label | Collection | Cached device report observed |
+| --- | --- | --- | --- |
+| `hermes` / `10.10.10.221` | `none` | Active | `/dev/sda`, SAMSUNG MZNLN128HAHQ-000H1, 128,035,676,160 bytes; SMART passed, 39 °C |
+| `athena` / `10.10.10.223` | `none` | Active | `/dev/sda`, KINGSTON SA400S37240G, 240,057,409,536 bytes; SMART passed, 51 °C |
+| `apollo` / `10.10.10.222` | `kvm` | Excluded by selector | Physical host storage must be observed outside this Kubernetes VM |
+| `zeus` / `10.10.10.220` | `kvm` | Excluded by selector | Physical host storage must be observed outside this Kubernetes VM |
+
+The two cached JSON reports were retrieved successfully through the Kubernetes API pod proxy, confirming that reports were actually served. Temperature and SMART status are point-in-time readings, not forecasts. Vendor-specific raw counters can be nonzero even when the device reports passed; use trends and vendor interpretation rather than treating every raw counter as a standardized failure count.
+
+All three Longhorn storage nodes use `/var/lib/longhorn` on XFS; application volumes use ext4. SMART observes physical devices visible to the bare-metal Talos nodes, while Longhorn observes volume and replica health. See [Live storage reference](Live-storage-reference) for capacities and claim placement.
+
+This audit verified pod availability and report retrieval. It did not independently verify every Prometheus target, alert evaluation, or Grafana panel. Those are separate checks from successful report serving.
 
 ## Hardware classification and scheduling
 
@@ -22,6 +39,8 @@ Grafana Git Sync reads `Infra/ssd-health.json` from the separate [grafana-dashbo
 
 ## Read-only investigation
 
+If a disk-health panel is empty, first determine whether the node should be covered. `hermes` and `athena` should carry the `none` hypervisor label and each have one ready exporter pod. `apollo` and `zeus` should be excluded because their KVM disks do not expose the physical host SSD's SMART data. Adding a hostname exception would not make a VM disk reveal its host device.
+
 ```sh
 kubectl get nodes -L feature.node.kubernetes.io/cpu-model.hypervisor
 kubectl -n monitoring get daemonset,pods,servicemonitor,prometheusrule
@@ -35,7 +54,18 @@ With the port-forward running, inspect a discovered device's cached report:
 curl http://127.0.0.1:9634/reports/sda.json
 ```
 
-Use the actual discovered device name. Reports can contain disk serial numbers and other hardware identifiers; inspect them locally rather than copying complete responses into public issues. The report endpoint has no public HTTPRoute.
+Use the actual discovered device name. Reports contain device identifiers and low-level diagnostics. Infrastructure identifiers are documented where useful for this homelab; credential values and Secret data are excluded. The report endpoint has no public HTTPRoute.
+
+The same report can be checked through the authenticated Kubernetes API without opening a port-forward:
+
+```sh
+kubectl -n monitoring get pods -o wide | findstr smartctl-exporter
+kubectl get --raw /api/v1/namespaces/monitoring/pods/smartctl-exporter-95p2w:9634/proxy/reports/sda.json
+```
+
+Use the current pod name; the example is the `hermes` pod at the snapshot. On a POSIX shell, substitute `grep smartctl-exporter` for `findstr`. Expect a JSON document containing `device`, `model_name`, `smart_status`, `temperature`, and the device's raw SMART details. A 404 means the pod or report filename is wrong, or that device has not been discovered; it does not mean the disk is healthy. Pod-proxy authorization errors concern the client identity rather than the exporter.
+
+If the exporter container is unready, inspect its logs and pod events for eligible-device discovery and host mount/device errors. If only `extended` is unready, inspect that container's logs and cached-report production. A report that stops updating is stale telemetry even if the last JSON document reports passed. If reports are current but metrics or panels are empty, continue through ServiceMonitor selection, Prometheus targets, loaded rules, Grafana datasource, and panel query rather than changing disk discovery.
 
 If no exporter is scheduled, inspect the NFD label first. If the pod is unready, inspect device discovery and eligible disk presence. If reports exist but Grafana is empty, check ServiceMonitor selection, Prometheus targets, rule loading, Git Sync, data sources, and current panel queries in that order. A successful chart render does not validate runtime SMART access or Grafana rendering.
 

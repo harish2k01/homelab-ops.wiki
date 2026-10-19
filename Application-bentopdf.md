@@ -1,101 +1,32 @@
-# bentopdf
+# 📄 BentoPDF document tools
 
-Self-hosted PDF tools exposed through the application routing layer.
+BentoPDF serves browser-based PDF tools at **https://bentopdf.k8s.harish2k01.xyz**, namespace `bentopdf`. The deployment serves the frontend, with no database or PVC. A broken PDF operation can be a browser/input issue even while the Kubernetes workload is healthy.
 
-**Use:** In use.  
-**Namespace:** `bentopdf`. **Argo CD project:** `default`.
+## Request and document path
 
-Application definition: [argocd-apps/bentopdf.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/bentopdf.yaml).
+HTTPRoute `bentopdf` → Service `bentopdf:80` → Deployment `bentopdf` on container port 8080. Document operations are designed to run in the browser; inspect its console/network panel for processing failures instead of searching for a server-side queue. Client downloads/browser storage are outside Kubernetes, so absence of a PVC is not a complete statement about document retention.
 
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=bentopdf` | `0.1.3` | `bentopdf` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `bentopdf` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/bentopdf/values.yaml
-
-[charts/bentopdf/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/bentopdf/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `replicaCount` | `1` |
-| `image.repository` | `ghcr.io/alam00000/bentopdf-simple` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `image.tag` | `2.8.4` |
-| `service.type` | `ClusterIP` |
-| `service.port` | `80` |
-| `service.targetPort` | `8080` |
-| `ingress.enabled` | `False` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `bentopdf.k8s.harish2k01.xyz` |
-| `httpRoute.rules[0].matches[0].path.type` | `PathPrefix` |
-| `httpRoute.rules[0].matches[0].path.value` | `/` |
-| `livenessProbe.httpGet.path` | `/` |
-| `livenessProbe.httpGet.port` | `http` |
-| `readinessProbe.httpGet.path` | `/` |
-| `readinessProbe.httpGet.port` | `http` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `ingress.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `affinity`
-- `ingress.annotations`
-- `ingress.className`
-- `ingress.hosts`
-- `ingress.tls`
-- `nodeSelector`
-- `resources`
-- `tolerations`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+## Site will not load
 
 ```sh
-argocd app get bentopdf
-argocd app diff bentopdf
-kubectl -n bentopdf get pods,services,pvc
+kubectl -n bentopdf get deployment bentopdf
+kubectl -n bentopdf get endpointslice -l kubernetes.io/service-name=bentopdf
+kubectl -n bentopdf logs deployment/bentopdf --tail=100
+kubectl -n bentopdf get httproute bentopdf -o yaml
+kubectl -n bentopdf port-forward service/bentopdf 8080:80
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Open `http://127.0.0.1:8080`. A working direct frontend with failed HTTPS points to routing/access/TLS. No ready endpoint points to readiness/image startup. Check route `Accepted`/`ResolvedRefs` before changing the Deployment.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## Page loads but a PDF action fails
+
+Try a small known-good PDF and capture the browser error. If it succeeds, investigate the original file's size, encryption/features, and browser memory. Failed JavaScript/WASM/assets require comparing their responses through the normal hostname with direct backend access. Old cached assets after an upgrade can explain a client-specific failure. Server logs may show asset requests; browser processing errors need not appear there.
+
+## Recovery
+
+Redeploy the pinned image/chart after fixing the failed image-pull or routing path. This deployment has no application database/volume to restore. Original documents/downloaded results must come from their own locations. [Networking](Networking-and-access) explains the shared ingress path.
+
+## Configuration sources
+
+- [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/bentopdf.yaml).
+- [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/bentopdf/values.yaml).

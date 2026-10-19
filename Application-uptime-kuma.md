@@ -1,145 +1,47 @@
-# uptime-kuma
+# 🟢 Uptime Kuma monitoring
 
-Service-availability monitoring UI. Monitor definitions configured inside the application are not represented by the Helm release alone.
+Uptime Kuma runs at **https://uptimekuma.k8s.harish2k01.xyz** in **`monitoring`**. It executes monitors and notifications configured in its UI. A ready Kubernetes pod does not establish that every target is healthy or even configured.
 
-**Use:** In use.  
-**Namespace:** `monitoring`. **Argo CD project:** `default`.
+## Components and saved state
 
-Application definition: [argocd-apps/uptime-kuma.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/uptime-kuma.yaml).
+HTTPRoute `uptime-kuma` → Service `uptime-kuma:3001` → Deployment `uptime-kuma` → MariaDB Service `uptime-kuma-db:3306`. Internal MariaDB is enabled for database `uptime_kuma`, referencing `uptime-kuma-secret` for credentials.
 
-## Deployment versus monitor definitions
+Longhorn claim `uptime-kuma` (2Gi) retains application files/configuration at `/app/data`; `data-uptime-kuma-db-0` (2Gi) retains MariaDB at `/var/lib/mysql`. Monitor definitions, history, notification channels, and status-page setup are application state. Preserve that state alongside the database when planning recovery.
 
-This Application deploys the monitoring service and its exposure/persistence
-configuration. Individual monitor URLs, alert channels, historical checks, and
-notification credentials are application state. The Helm release does not prove
-which checks are configured or that their destinations are healthy.
+## All monitors suddenly report down
 
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=uptime-kuma` | `0.1.2` | `uptime-kuma` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `uptime-kuma` |
-| 3 | https://github.com/harish2k01/homelab-ops | `path=manifests/uptime-kuma` | `main` | `uptime-kuma` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`, `RespectIgnoreDifferences=true`.
-
-Ignored-difference rules are declared for:
-- apps/StatefulSet uptime-kuma-db; paths: /spec/volumeClaimTemplates
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/uptime-kuma/values.yaml
-
-[charts/uptime-kuma/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/uptime-kuma/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `replicaCount` | `1` |
-| `image.repository` | `louislam/uptime-kuma` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `image.tag` | `2.2.1-slim` |
-| `podSecurityContext.fsGroup` | `1000` |
-| `service.type` | `ClusterIP` |
-| `service.port` | `3001` |
-| `ingress.enabled` | `False` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `uptimekuma.k8s.harish2k01.xyz` |
-| `httpRoute.rules[0].matches[0].path.type` | `PathPrefix` |
-| `httpRoute.rules[0].matches[0].path.value` | `/` |
-| `database.mariadb.enabled` | `True` |
-| `database.mariadb.image.repository` | `mariadb` |
-| `database.mariadb.image.pullPolicy` | `IfNotPresent` |
-| `database.mariadb.image.tag` | `11` |
-| `database.mariadb.service.port` | `3306` |
-| `database.mariadb.auth.database` | `uptime_kuma` |
-| `database.mariadb.auth.username` | `uptime_kuma` |
-| `database.mariadb.auth.existingSecret` | `uptime-kuma-secret` |
-| `database.mariadb.persistence.enabled` | `True` |
-| `database.mariadb.persistence.storageClassName` | `longhorn` |
-| `database.mariadb.persistence.accessModes[0]` | `ReadWriteOnce` |
-| `database.mariadb.persistence.size` | `2Gi` |
-| `database.mariadb.podSecurityContext.runAsUser` | `1000` |
-| `database.mariadb.podSecurityContext.runAsGroup` | `1000` |
-| `database.mariadb.podSecurityContext.fsGroup` | `1000` |
-| `database.mariadb.healthcheck.enabled` | `True` |
-| `database.mariadb.healthcheck.interval` | `5s` |
-| `database.external.enabled` | `False` |
-| `database.external.type` | `mariadb` |
-| `database.external.port` | `3306` |
-| `database.external.database` | `uptime_kuma` |
-| `persistence.enabled` | `True` |
-| `persistence.storageClassName` | `longhorn` |
-| `persistence.accessModes[0]` | `ReadWriteOnce` |
-| `persistence.size` | `2Gi` |
-| `livenessProbe.httpGet.path` | `/` |
-| `livenessProbe.httpGet.port` | `http` |
-| `readinessProbe.httpGet.path` | `/` |
-| `readinessProbe.httpGet.port` | `http` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `database.external.enabled`
-- `ingress.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `affinity`
-- `database.external.existingSecret`
-- `database.mariadb.nodeSelector`
-- `database.mariadb.persistence.existingClaim`
-- `database.mariadb.resources`
-- `ingress.annotations`
-- `ingress.className`
-- `ingress.hosts`
-- `ingress.tls`
-- `nodeSelector`
-- `persistence.existingClaim`
-- `resources`
-- `tolerations`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| SealedSecret | `uptime-kuma-secret` | Encrypted credential delivery; payload omitted. | [manifests/uptime-kuma/uptime-kuma-secret.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/uptime-kuma/uptime-kuma-secret.yaml) |
-| SealedSecret | `uptimekuma-api-key-secret` | Encrypted credential delivery; payload omitted. | [manifests/uptime-kuma/uptimekuma-api-key-secret.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/uptime-kuma/uptimekuma-api-key-secret.yaml) |
-| ScrapeConfig | `uptime-kuma-scrape-config` | Prometheus monitoring integration; target selectors/rules are in the linked source. | [manifests/uptime-kuma/uptimekuma-scrapeconfig.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/uptime-kuma/uptimekuma-scrapeconfig.yaml) |
-
-## Operations
+Compare the targets' paths first. Shared DNS, routing, tunnel, or credential failures can affect many targets simultaneously. Kuma measures from inside the cluster, which can differ from a LAN browser or an internet client.
 
 ```sh
-argocd app get uptime-kuma
-argocd app diff uptime-kuma
-kubectl -n monitoring get pods,services,pvc
+kubectl -n monitoring logs deployment/uptime-kuma --tail=150
+kubectl -n monitoring get pods -l app.kubernetes.io/instance=uptime-kuma -o wide
+kubectl -n monitoring get events --sort-by=.lastTimestamp
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Use each monitor's exact error: DNS failure, timeout, TLS expiry, HTTP rejection, and assertion mismatch require different repairs. [Networking](Networking-and-access) explains internal/external hostname paths. Kuma's reachable UI is not evidence that its monitored destinations work.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## UI fails or history/settings disappear
+
+```sh
+kubectl -n monitoring get deployment uptime-kuma
+kubectl -n monitoring get statefulset uptime-kuma-db
+kubectl -n monitoring logs statefulset/uptime-kuma-db --tail=100
+kubectl -n monitoring get pvc uptime-kuma data-uptime-kuma-db-0
+kubectl -n monitoring port-forward service/uptime-kuma 3001:3001
+```
+
+Open `http://127.0.0.1:3001`. Direct access working points to HTTPRoute/access/DNS. Database errors or an unexpectedly empty UI call for confirming the intended database/claim before creating new monitors. A fresh empty instance can conceal missing data or a wrong connection.
+
+## Alerts do not arrive
+
+Run the notification integration's test action in Kuma and inspect its result/logs at the same time. Review retry thresholds, notification assignment, destination credentials, and provider errors. These are UI settings. Prometheus ServiceMonitor or Alertmanager edits do not repair Kuma's separate notification channels.
+
+## Recovery
+
+Recover MariaDB and application data with original required Secrets. Verify a known monitor, historical records, and a test notification before trusting the restore. A system that monitors backup endpoints is not itself a backup of its configuration. [Live storage reference](Live-storage-reference) identifies both claims and backup coverage.
+
+## Configuration sources
+
+- [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/uptime-kuma.yaml).
+- [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/uptime-kuma/values.yaml).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/uptime-kuma).

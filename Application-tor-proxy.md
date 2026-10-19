@@ -1,83 +1,24 @@
-# tor-proxy
+# 🧅 Tor SOCKS proxy
 
-Proxy service available to workloads that explicitly configure it as an upstream; deployment alone does not enable it for every application.
+The media namespace has an internal-only SOCKS Service **tor-proxy:9150**. In-cluster media clients can use **socks5h://tor-proxy.media.svc.cluster.local:9150**; clients in `media` can use the shorter `socks5h://tor-proxy:9150`.
 
-**Use:** In use.  
-**Namespace:** `media`. **Argo CD project:** `default`.
+The `h` matters: SOCKS5 hostname resolution is sent through the proxy rather than using the client's ordinary resolver. This is a proxy for explicitly configured clients, not a transparent cluster-wide tunnel. The image is `peterdavehello/tor-socks-proxy:latest` with `Always` pull policy, so a restarted pod may run a newer image without a chart-version change.
 
-Application definition: [argocd-apps/tor-proxy.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/tor-proxy.yaml).
-
-## Proxy usage
-
-The declared Service is ClusterIP with a SOCKS listener on port 9150. It provides
-an endpoint for applications that explicitly select it as a proxy. There is no
-repo-level declaration that transparently routes all media traffic through Tor.
-This is distinct from Cloudflare Tunnel ingress and Tailscale private networking.
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=tor-proxy` | `0.1.2` | `tor-proxy` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `tor-proxy` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/tor-proxy/values.yaml
-
-[charts/tor-proxy/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/tor-proxy/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `image.repository` | `peterdavehello/tor-socks-proxy` |
-| `image.tag` | `latest` |
-| `image.pullPolicy` | `Always` |
-| `service.type` | `ClusterIP` |
-| `service.port` | `9150` |
-| `service.targetPort` | `9150` |
-| `service.portName` | `socks` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+## When a media integration times out through the proxy
 
 ```sh
-argocd app get tor-proxy
-argocd app diff tor-proxy
-kubectl -n media get pods,services,pvc
+kubectl -n media get deployment tor-proxy
+kubectl -n media get service tor-proxy
+kubectl -n media get endpointslice -l kubernetes.io/service-name=tor-proxy
+kubectl -n media logs deployment/tor-proxy --tail=100
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Check Tor bootstrap progress and ready endpoints before changing the consuming application. A listening SOCKS port does not prove Tor reached the network or that the remote destination accepts Tor exits.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+From an existing diagnostic environment with curl and access to the media network, compare an ordinary destination request with a `curl --proxy socks5h://tor-proxy.media.svc.cluster.local:9150 URL` request. Replace URL with the specific public target under investigation. Do not create a test workload or change application proxy configuration just to collect status.
+
+## When only one indexer or provider fails
+
+Inspect that client's proxy mode, DNS behavior, timeout, and target response. If other proxied requests succeed, investigate target blocking/rate limiting rather than restarting the entire media suite. Preserve the failed image ID and logs if behavior changed after a restart; `latest` can otherwise obscure the relevant change.
+
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/tor-proxy/values.yaml), [media integrations](Media-services).

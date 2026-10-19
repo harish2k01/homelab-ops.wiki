@@ -1,98 +1,52 @@
-# radarr4k
+# 🎬 Radarr 4K — separate UHD movie pipeline
 
-A separate movie-library automation instance for the 4K collection.
+Radarr manages the UHD movie library: it searches through configured indexers, sends selected releases to qBittorrent, then imports completed files from the shared filesystem. Keep quality profiles and the root folder separate from the ordinary Radarr instance. A request sent to Radarr instead of Radarr4k will use the other instance’s profiles and download history.
 
-**Use:** In use.  
-**Namespace:** `media`. **Argo CD project:** `default`.
+## Connection and storage reference
 
-Application definition: [argocd-apps/radarr4k.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/radarr4k.yaml).
+| Item | Address or setting |
+| --- | --- |
+| Namespace / workload | `media` / Deployment `radarr4k` |
+| Internal endpoint | `http://radarr4k.media.svc.cluster.local:7878` |
+| Browser access | `https://radarr-4k.k8s.harish2k01.xyz` |
+| Configuration | `radarr4k` Longhorn claim, 512Mi, mounted at `/config` |
+| Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
+| File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
-## Place in the media workflow
+## How this deployment is arranged
 
-This workload runs in the shared `media` namespace. Its image, HTTP exposure,
-configuration persistence, and resource budget are recorded in the values below.
-The shared storage layer is explained in [Media services](Media-services) and
-[Storage and databases](Storage-and-databases).
+A separate 512Mi Longhorn database keeps UHD selection, profiles, history and monitoring independent of ordinary Radarr. Choose the UHD root folders under `/vault/Movies`, then connect this instance separately in Prowlarr and Seerr. Use the `radarr4k` Service name internally even though its browser hostname contains `radarr-4k`.
 
-Kubernetes supplies deployment and network endpoints. Indexer accounts, download
-client connections, library paths, API keys, subtitle providers, and request-server
-connections configured inside the application are a separate integration layer.
-Installing the chart does not populate those UI-managed connections. The main,
-4K, and anime instances remain separate Applications so their state and selected
-libraries can differ.
+## A request never appears or a search finds nothing
 
-## Sources and rendering
+1. Open `Movies` in this instance. If the title is absent, check Seerr’s configured target server, selected profile and root folder. A successful HTTP connection to Seerr does not mean the request reached this database.
+2. If the title exists, inspect its monitoring state and perform an interactive search. An unmonitored title or rejected quality/language profile is an application decision.
+3. In Settings → Indexers, run the connection test. Prowlarr is `http://prowlarr.media.svc.cluster.local:9696`; check [Prowlarr](Application-prowlarr) if indexers are missing or unavailable. API keys must match this specific instance.
 
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=radarr` | `0.1.2` | `radarr4k` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `radarr4k` |
+## Download completes but import fails
 
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/radarr4k/values.yaml
-
-[charts/radarr4k/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/radarr4k/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `podSecurityContext.fsGroup` | `1000` |
-| `env.PUID` | `1000` |
-| `env.PGID` | `1000` |
-| `env.TZ` | `Asia/Kolkata` |
-| `persistence.config.enabled` | `True` |
-| `persistence.config.size` | `512Mi` |
-| `persistence.config.storageClassName` | `longhorn` |
-| `media.enabled` | `True` |
-| `media.existingClaim` | `media-vault-pvc` |
-| `media.mountPath` | `/vault` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `radarr-4k.k8s.harish2k01.xyz` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+The download client is `http://qbittorrent.media.svc.cluster.local:8080`. Its completed-download path must also exist under `/vault` in this pod. Read the exact path from Activity → Queue → warning details and compare it with qBittorrent’s save path. Do not assume a path under `/downloads` exists here.
 
 ```sh
-argocd app get radarr4k
-argocd app diff radarr4k
-kubectl -n media get pods,services,pvc
+kubectl -n media get pods -l app.kubernetes.io/instance=radarr4k
+kubectl -n media exec deploy/radarr4k -- sh -c 'id; df -h /vault /config; ls -ld /vault /vault/Movies; test -r /vault && echo media-readable; test -w /vault && echo media-writable'
+kubectl -n media exec deploy/qbittorrent -- sh -c 'id; ls -ld /vault /vault/Movies'
+kubectl -n media logs deploy/radarr4k --tail=150
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Both pods should see the same directory tree and UID/GID 1000. `media-readable` and `media-writable` establish access to the mount root; check the actual completed-file parent directory too. A root-level test can pass while a nested directory has the wrong ownership. `Permission denied` during rename/import points to NFS ownership or directory permissions; a nonexistent path points to save-path/root-folder configuration. Compare the original file path before adding remote path mappings, because both applications already share `/vault`.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+If a torrent is still seeding, import may use hardlinks or copy behavior according to application settings. Shared claim access permits this layout but does not prove hardlinking is enabled. Do not delete the source download to clear the warning.
+
+## UI fails or configuration disappears
+
+```sh
+kubectl -n media get svc radarr4k
+kubectl -n media get endpointslices -l kubernetes.io/service-name=radarr4k
+kubectl -n media get pvc radarr4k media-vault-pvc
+kubectl -n media describe pod -l app.kubernetes.io/instance=radarr4k
+```
+
+Expect a ready endpoint on port 7878 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `radarr4k` concerns its Longhorn configuration database; a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
+
+Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/radarr4k.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/radarr4k/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

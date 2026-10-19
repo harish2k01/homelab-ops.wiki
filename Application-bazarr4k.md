@@ -1,98 +1,49 @@
-# bazarr4k
+# 💬 Bazarr 4K — subtitles for the UHD library
 
-A separate subtitle-management instance for the 4K collection.
+Bazarr matches existing library files with configured subtitle providers and writes subtitle sidecars beside the media. `bazarr4k` has its own settings and 128Mi configuration volume; changing the other Bazarr instance will not repair this one.
 
-**Use:** In use.  
-**Namespace:** `media`. **Argo CD project:** `default`.
+## Connection and storage reference
 
-Application definition: [argocd-apps/bazarr4k.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/bazarr4k.yaml).
+| Item | Address or setting |
+| --- | --- |
+| Namespace / workload | `media` / Deployment `bazarr4k` |
+| Internal endpoint | `http://bazarr4k.media.svc.cluster.local:6767` |
+| Browser access | `https://bazarr-4k.k8s.harish2k01.xyz` |
+| Configuration | `bazarr4k` Longhorn claim, 128Mi, mounted at `/config` |
+| Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
+| File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
-## Place in the media workflow
+## How this deployment is arranged
 
-This workload runs in the shared `media` namespace. Its image, HTTP exposure,
-configuration persistence, and resource budget are recorded in the values below.
-The shared storage layer is explained in [Media services](Media-services) and
-[Storage and databases](Storage-and-databases).
+The second 128Mi configuration database allows UHD-specific movie matching and subtitle preferences without changing ordinary Bazarr. Select Radarr4k explicitly in the UI and verify the actual TV target if TV subtitles are also wanted. `/vault` is shared with the other applications; a separate instance does not create a separate filesystem.
 
-Kubernetes supplies deployment and network endpoints. Indexer accounts, download
-client connections, library paths, API keys, subtitle providers, and request-server
-connections configured inside the application are a separate integration layer.
-Installing the chart does not populate those UI-managed connections. The main,
-4K, and anime instances remain separate Applications so their state and selected
-libraries can differ.
+## Library entries are missing
 
-## Sources and rendering
+Start in Settings → Sonarr / Radarr and test the configured server. For the movie side of this instance, the intended target to check is `radarr4k` at `http://radarr4k.media.svc.cluster.local:7878`. Verify the selected target in the UI; the chart does not provision that connection. For TV, choose the intended `sonarr` or `sonarranime` endpoint on port 8989. Separate databases and API keys mean a successful connection to the wrong server can still show the wrong library.
 
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=bazarr` | `0.1.2` | `bazarr4k` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `bazarr4k` |
+If the upstream connection passes, synchronize the library in Bazarr and inspect its task/history result. Check whether the title has a language profile and whether the wanted language is already satisfied before treating the absence of a download as a failure.
 
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/bazarr4k/values.yaml
-
-[charts/bazarr4k/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/bazarr4k/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `podSecurityContext.fsGroup` | `1000` |
-| `env.PUID` | `1000` |
-| `env.PGID` | `1000` |
-| `env.TZ` | `Asia/Kolkata` |
-| `persistence.config.enabled` | `True` |
-| `persistence.config.size` | `128Mi` |
-| `persistence.config.storageClassName` | `longhorn` |
-| `media.enabled` | `True` |
-| `media.existingClaim` | `media-vault-pvc` |
-| `media.mountPath` | `/vault` |
-| `httpRoute.enabled` | `True` |
-| `httpRoute.parentRefs[0].name` | `traefik-gateway` |
-| `httpRoute.parentRefs[0].namespace` | `traefik` |
-| `httpRoute.parentRefs[0].sectionName` | `websecure` |
-| `httpRoute.hostnames[0]` | `bazarr-4k.k8s.harish2k01.xyz` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+## The title exists but subtitles are not written
 
 ```sh
-argocd app get bazarr4k
-argocd app diff bazarr4k
-kubectl -n media get pods,services,pvc
+kubectl -n media exec deploy/bazarr4k -- sh -c 'id; df -h /vault /config; ls -ld /vault /vault/Movies /vault/Shows'
+kubectl -n media logs deploy/bazarr4k --tail=150
+kubectl -n media get pvc bazarr4k media-vault-pvc
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+The media mount is intentionally writable and UID/GID is 1000. Compare the file path shown by Bazarr with the exact `/vault/...` path in Radarr/Sonarr. They share the same mount, so a path translation is normally unnecessary when those applications use `/vault`. Inspect the specific media directory with `ls -ld` and `test -w` if logs show permission failures; permissions at `/vault` alone do not prove sidecar creation will work deeper in the tree.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+Provider errors require a different branch: inspect Settings → Providers and the provider’s test result. Authentication failures, rate limits, unavailable languages and no matching release each need different changes. A reachable Kubernetes Service cannot validate provider accounts or subtitle availability.
+
+## UI unavailable or settings lost
+
+```sh
+kubectl -n media get pods -l app.kubernetes.io/instance=bazarr4k
+kubectl -n media get svc bazarr4k
+kubectl -n media get endpointslices -l kubernetes.io/service-name=bazarr4k
+kubectl -n media describe pvc bazarr4k
+```
+
+Expect a ready endpoint on 6767 and the `bazarr4k` claim `Bound`. Missing endpoints lead to pod readiness/logs. A full 128Mi configuration volume can prevent state updates: check `df -h /config`, then inspect logs/history/database growth before changing retention or storage. Preserve the original claim when recovering settings.
+
+Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/bazarr4k.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/bazarr4k/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

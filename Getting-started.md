@@ -1,8 +1,13 @@
-# Getting started
+# Getting started with the handbook and repository
 
 ## Explore the running design
 
-Start with [Architecture](Architecture) for the platform and data paths, then the [Application catalog](Application-catalog) for individual deployments. This wiki describes the checked-in setup as in use, except the staged External Secrets Operator and Vault integrations. It does not require a live cluster inspection to explain the declared setup, and it does not claim that runtime counters, health, or externally configured policies are fixed forever.
+Start with [Platform foundations](Platform-guide) to read the architecture,
+networking, storage, and identity chapters in order. Then choose a service from
+[Application guides](Application-guides). For a current failure, start with
+[Operations handbook](Operations-handbook) and use the technical references when
+you need an exact address or resource mapping. The service guides combine the
+repository's design with live checks; Vault and External Secrets remain unused.
 
 The most useful directory mapping is:
 
@@ -29,7 +34,9 @@ The repository does not supply the full Talos/host provisioning configuration, N
 
 An Application can change through its chart revision, local values/templates, supplementary manifests, or a shared dependency. Changing an image reference is another desired-state update. Rendering determines the resources; Argo CD reconciles them; Kubernetes and operator controllers make the workloads ready. A green GitHub check or Synced state should be read alongside resource and application health.
 
-[Current GitOps workflows](Current-GitOps-workflows) documents the default-branch workflow behavior. [GitOps workflows](GitOps-workflows) documents the replacement shared planner, structured differences, and reconciliation path. Keep that distinction when evaluating a PR whose workflow changes are not yet merged.
+[GitOps workflows](GitOps-workflows) documents the current preview and
+reconciliation path, its approval behavior, and the pending no-op planning fix.
+[The older pipeline](Current-GitOps-workflows) is preserved as historical context.
 
 ## Read-only orientation
 
@@ -41,6 +48,9 @@ kubectl get pvc -A
 kubectl get gateway,httproute -A
 ```
 
-These commands give an inventory, not a complete health diagnosis. Continue with [Troubleshooting](Troubleshooting) when an Application is OutOfSync, a pod is Pending, a route fails, or telemetry is absent. Keep detailed command outputs local when they contain private addresses or application identifiers.
+Use these commands to locate the owning namespace and resource, then follow the
+service guide's more specific checks. Domains, IPs, and infrastructure identifiers
+are documented in the reference tables; keep credential values, authenticated
+URLs, private keys, and Secret payloads out of shared diagnostic output.
 
 Sources: [repository layout](https://github.com/harish2k01/homelab-ops), [Application definitions](https://github.com/harish2k01/homelab-ops/tree/main/argocd-apps), [shared infrastructure](https://github.com/harish2k01/homelab-ops/tree/main/infra).

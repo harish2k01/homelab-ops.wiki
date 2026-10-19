@@ -1,87 +1,34 @@
-# cloudnative-pg
+# 🐘 CloudNativePG
 
-Installs the PostgreSQL operator used by the declared Immich and SonarQube database clusters.
+CloudNativePG is the PostgreSQL operator, deployed as `cloudnative-pg` in namespace `cloudnative-pg`. Its cluster-wide controller and admission webhook manage database Cluster resources in application namespaces. Installing the operator does not create an application database by itself.
 
-**Use:** In use.  
-**Namespace:** `cloudnative-pg`. **Argo CD project:** `default`.
+The current database consumers include **immich/immich-database** and **papervault/papervault-database**, and **sonarqube/sonarqube-database**. Each has one instance, with Longhorn-backed storage (5 GiB for Immich and PaperVault; 2 GiB for SonarQube). The `-rw` Service points applications at the writable primary; `-ro`/replica discovery should not be substituted for writes.
 
-Application definition: [argocd-apps/cloudnative-pg.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/cloudnative-pg.yaml).
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://cloudnative-pg.io/charts | `chart=cloudnative-pg` | `0.29.0` | `cloudnative-pg` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `cloudnative-pg` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`, `ServerSideApply=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/cloudnative-pg/values.yaml
-
-[charts/cloudnative-pg/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/cloudnative-pg/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `replicaCount` | `1` |
-| `image.repository` | `ghcr.io/cloudnative-pg/cloudnative-pg` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `webhook.port` | `9443` |
-| `containerSecurityContext.allowPrivilegeEscalation` | `False` |
-| `containerSecurityContext.readOnlyRootFilesystem` | `True` |
-| `containerSecurityContext.runAsUser` | `10001` |
-| `containerSecurityContext.runAsGroup` | `10001` |
-| `containerSecurityContext.seccompProfile.type` | `RuntimeDefault` |
-| `containerSecurityContext.capabilities.drop[0]` | `ALL` |
-| `podSecurityContext.runAsNonRoot` | `True` |
-| `podSecurityContext.seccompProfile.type` | `RuntimeDefault` |
-| `service.type` | `ClusterIP` |
-| `service.name` | `cnpg-webhook-service` |
-| `service.port` | `443` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `affinity`
-- `nodeSelector`
-- `resources`
-- `tolerations`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+## When an application cannot connect to PostgreSQL
 
 ```sh
-argocd app get cloudnative-pg
-argocd app diff cloudnative-pg
-kubectl -n cloudnative-pg get pods,services,pvc
+kubectl -n immich get cluster immich-database
+kubectl -n immich describe cluster immich-database
+kubectl -n immich get pods,svc,pvc
+kubectl -n sonarqube get cluster sonarqube-database
+kubectl -n sonarqube get pods,svc,pvc
+kubectl -n papervault get cluster papervault-database
+kubectl -n papervault get pods,svc,pvc
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Start in the application's namespace, not the operator namespace. Check readyInstances/currentPrimary, database pod events, and ready endpoints for the `-rw` Service. A Pending PVC belongs to storage diagnosis; authentication failure with a ready endpoint belongs to database/user Secret alignment. Do not expose Secret values while comparing references.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## When database reconciliation or admission fails
+
+```sh
+kubectl -n cloudnative-pg get deployment cloudnative-pg
+kubectl -n cloudnative-pg get service cnpg-webhook-service
+kubectl -n cloudnative-pg logs deployment/cloudnative-pg --tail=100
+kubectl get clusters.postgresql.cnpg.io -A
+```
+
+A webhook error while applying a Cluster is different from a database startup failure. Repair the operator/webhook before repeatedly retrying the manifest.
+
+All three are single-instance databases: Longhorn replicas do not provide a second PostgreSQL primary or point-in-time recovery. The live storage reference records no CNPG Backup/ScheduledBackup coverage. Before recovery, establish an actual usable database backup; deleting a PVC to trigger recreation loses database state.
+
+Sources: [operator values](https://github.com/harish2k01/homelab-ops/blob/main/charts/cloudnative-pg/values.yaml), [database/storage reference](Live-storage-reference).

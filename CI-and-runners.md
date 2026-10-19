@@ -1,4 +1,20 @@
-# CI and runners
+# 🛠️ Delivery and GitHub Actions runners
+
+A published image reaches a workload through two systems: the application
+repository builds/releases it, then desired image configuration changes in
+homelab-ops and Argo CD reconciles Kubernetes. ARC supplies temporary workers for
+those jobs. This chapter explains that flow and distinguishes runner scheduling,
+GitHub environment approval, registry access, and Argo permissions.
+
+```mermaid
+flowchart LR
+    Source[Application repository] --> Worker[Repository ARC runner]
+    Worker --> Image[Published image]
+    Image --> Update[Reusable version updater]
+    Update --> Git[homelab-ops desired image reference]
+    Git --> Argo[Argo CD reconciliation]
+    Argo --> Workload[Kubernetes workload]
+```
 
 ## Repository-scoped ARC deployment
 
@@ -29,9 +45,22 @@ The compact newer values explicitly disable runner pod ServiceAccount-token auto
 
 Application repositories build and publish their images, then can call this repository's reusable version updater. The updater modifies the application's local `values.yaml` image tag/digest and `Chart.yaml` appVersion, and commits the resulting desired state using GitHub App authorization. Publishing an image alone does not change a Deployment; the desired reference must change and Argo CD must reconcile it.
 
-Direct updater commits and merged PRs both need reconciliation coverage. See [GitOps workflows](GitOps-workflows) for the replacement workflow behavior and [Current GitOps workflows](Current-GitOps-workflows) for the implementation already on the default branch. Runner changes should preserve the existing `homelab-ops-runner` label for authorized operational jobs. Fork workflows must not gain private infrastructure credentials just to produce a check result.
+The shared-planner preview and main-push reconciliation workflows merged through
+[PR #265](https://github.com/harish2k01/homelab-ops/pull/265), commit `fbda99d`,
+are the current pipeline. Both merged PRs and trusted image-updater commits are
+covered. The `olympus` environment's required-reviewer gate remains active, and
+the first reconciliation stopped before an Application write because the
+deployment account lacked project-read permission.
 
-## Queue and execution troubleshooting
+[PR #266](https://github.com/harish2k01/homelab-ops/pull/266) proposes the scoped
+project-read grant and a plan job before environment approval, allowing no-op
+runs to finish without requesting the protected deployment job. Those follow-up
+changes were pending during this snapshot. See [GitOps workflows](GitOps-workflows)
+and [Current GitOps workflows](Current-GitOps-workflows) for the release path and
+activation details. Operational jobs retain `homelab-ops-runner`; fork checks use
+GitHub-hosted runners without infrastructure credentials.
+
+## 🔎 Queue and execution troubleshooting
 
 ```sh
 kubectl -n arc-systems get deployment,pods

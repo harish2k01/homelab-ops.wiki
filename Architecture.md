@@ -1,35 +1,114 @@
-# Architecture
+# 🏗️ Homelab architecture
 
-This homelab runs Kubernetes platform services, personal applications, media automation, observability, and repository-scoped GitHub Actions runners. The checked-in application setup is in use; External Secrets Operator and HashiCorp Vault are the exceptions: their configuration is staged, but they are not currently used for secrets delivery.
+The homelab uses Kubernetes as the application platform, Argo CD to reconcile
+configuration, Longhorn for application block storage, and a separate NFS server
+for shared files. Network access, secret delivery, databases, and monitoring are
+independent services. Understanding their boundaries makes failures easier to
+locate: a broken ingress route needs a different recovery from an unavailable
+NFS export.
 
-## Configuration and reconciliation
+## Machines and infrastructure
 
-`argocd-apps/` contains the Argo CD Application definitions. Most Applications combine an upstream Helm or OCI chart with values from this repository through a `$values` source. Some also include `manifests/<app>` as a third source. A values-only source supplies files to Helm; it does not independently deploy those files. Local charts, such as the portfolio deployments, Grafana dashboard ConfigMaps, and physical SMART exporter, are rendered directly from `charts/`.
+| Machine | Address | Role |
+|---|---|---|
+| `zeus` | `10.10.10.220` | Kubernetes control plane |
+| `hermes` | `10.10.10.221` | Worker and Longhorn storage node |
+| `apollo` | `10.10.10.222` | Worker and Longhorn storage node |
+| `athena` | `10.10.10.223` | Worker and Longhorn storage node |
+| NFS server | `10.10.10.104` | Shared media, Warehouse, and Immich library exports |
+| Separate public origin | `10.10.10.200:443` | Origin used by the apex/`*.harish2k01.xyz` tunnel rules; its proxy configuration is outside the Kubernetes audit |
 
-`manifests/` holds resources that sit beside a chart: HTTPRoutes, certificates, database Cluster resources, persistent volumes, monitoring configuration, and encrypted secret objects. `infra/` is a separate Kustomize Application for shared infrastructure, including the media volume claim. These resources are part of the application dependency graph even when their files are in different directories.
+The four Kubernetes nodes run Talos. MetalLB allocates LAN Service addresses from
+`10.10.10.251–10.10.10.252`; those addresses are not node addresses. AdGuard DNS
+uses `.251`. Traefik HTTP/HTTPS and Syncthing's separate ports share `.252`.
+See [Live network reference](Live-network-reference) for the port-level map.
 
-Argo CD runs in `argocd`, uses the in-cluster Kubernetes API destination, and delegates application operation to Kubernetes controllers. The repository describes desired resources; operator controllers subsequently create additional resources. For example, a CloudNativePG `Cluster` creates database instances and services, while a Certificate causes cert-manager to obtain and renew a TLS Secret.
+## How a request reaches an application
 
-Read [Current GitOps workflows](Current-GitOps-workflows) for the existing delivery implementation and [GitOps workflows](GitOps-workflows) for the replacement shared-plan implementation. The replacement must be merged before its workflow behavior becomes active.
+The internal service zone is `*.k8s.harish2k01.xyz`. A LAN request for one of these
+hosts reaches Traefik at `.252`, selects the HTTPS listener and HTTPRoute, then
+the backend Service and ready pod. Public tunnel rules have distinct origins:
+the apex/`*.harish2k01.xyz` rules target `.200`, while the `.in` website and Umami
+rules target `.252`. Do not assume the public proxy is the Kubernetes gateway.
 
-## Request and data paths
+```mermaid
+flowchart LR
+    LAN[LAN / private client] --> DNS[Internal DNS]
+    DNS --> GW[Traefik 10.10.10.252]
+    Internet[Public client] --> CF[Cloudflare edge and access policy]
+    CF --> T[cloudflared connectors]
+    T -->|apex and wildcard xyz| P[Separate origin 10.10.10.200]
+    T -->|harish2k01.in and Umami| GW
+    GW --> R[HTTPRoute]
+    R --> S[Kubernetes Service]
+    S --> A[Ready application pod]
+```
 
-Browser requests reach a load-balanced ingress endpoint, then Traefik's Gateway listeners, an application's HTTPRoute, its Service, and finally its pods. HTTPS terminates using the wildcard certificate in the Traefik namespace. Cloudflared provides a separate outward-connected access path, while Tailscale provides private connectivity. The mere existence of these components does not expose every Service through all three paths. See [Networking and access](Networking-and-access).
+The diagram shows observed origin selection, not an audit of `.200`'s downstream
+proxy configuration. The maintainer's policy keeps the k8s zone non-public and
+uses Cloudflare authentication for intended public access. DNS visibility,
+Cloudflare edge policy, connector token validation, and application login are
+separate layers; their verified details are in [Networking and access](Networking-and-access).
 
-Persistent application state generally uses Longhorn. Shared media and photo libraries use explicitly bound NFS volumes; these are different from dynamically provisioned Longhorn volumes. CloudNativePG manages dedicated Immich and SonarQube PostgreSQL clusters. Applications with their own chart-managed databases keep their own database integration. See [Storage and databases](Storage-and-databases).
+## How configuration becomes a workload
 
-Metrics travel from exporters and application endpoints through Prometheus discovery objects into Prometheus, then Grafana and alert rules. Logs follow a different path: Alloy discovers pod logs and sends them to Loki. Grafana dashboards come both from chart-provisioned ConfigMaps and from the separate dashboard repository used by Grafana Git Sync. See [Observability](Observability).
+An Argo Application combines a chart with this repository's values and, where
+needed, additional manifests. A values-only Git source supplies Helm inputs; it
+does not deploy files by itself. Operator controllers then create resources from
+the declared APIs: CloudNativePG creates database instances, cert-manager issues
+certificates, and Sealed Secrets creates the Secrets consumed by applications.
 
-## Dependencies and failure boundaries
+```mermaid
+flowchart TD
+    G[Git: Application definitions, values, manifests] --> Argo[Argo CD]
+    C[Helm / OCI chart source] --> Argo
+    Argo --> K[Kubernetes API]
+    K --> W[Deployments / StatefulSets / Services]
+    K --> CR[Operator custom resources]
+    CR --> OP[CNPG / cert-manager / other controllers]
+    OP --> Runtime[Database pods, TLS Secrets and managed resources]
+```
 
-Gateway API CRDs precede Gateway resources; cert-manager precedes Certificate resources; monitoring CRDs precede ServiceMonitors and PrometheusRules; CloudNativePG precedes its database Clusters. Sealed Secrets precedes consumption of the decrypted Kubernetes Secrets. Longhorn and NFS access must work before dependent workloads can mount storage. Git declaration does not remove these runtime dependencies.
+The current delivery workflow previews complete base/proposed definitions and
+reports resource differences. Main pushes enter cumulative reconciliation.
+GitHub's `olympus` environment still controls deploy authorization; PR #266 adds
+no-op planning before that gate. See [GitOps workflows](GitOps-workflows) for the
+exact trigger, cursor, failure, and approval behavior.
 
-The repository is not a complete backup of the homelab. Application databases, uploaded content, controller encryption keys, external DNS and tunnel configuration, GitHub environment settings, and application UI configuration have their own state. Entries absent from a values file may inherit upstream chart defaults; absence alone is not evidence that a feature is disabled.
+## Where application data lives
 
-## Source map
+Longhorn provisions application configuration and database volumes. Static NFS
+claims expose shared datasets from `.104`: media uses `/mnt/MasterPool/Vault`,
+Syncthing and Immich external libraries use `/mnt/Personal/Warehouse`, and Immich's
+managed library uses its `ImmichMetaData` subdirectory. Shared photos/media and
+database metadata have separate recovery requirements.
 
-- [Application definitions](https://github.com/harish2k01/homelab-ops/tree/main/argocd-apps)
-- [Chart values and local templates](https://github.com/harish2k01/homelab-ops/tree/main/charts)
-- [Supplementary application resources](https://github.com/harish2k01/homelab-ops/tree/main/manifests)
-- [Shared infrastructure Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/infra.yaml)
-- [Application catalog](Application-catalog)
+```mermaid
+flowchart LR
+    App[Application pod] -->|configuration / database PVC| LH[Longhorn block volume]
+    LH --> Replicas[Replicas on worker storage disks]
+    Media[Media automation and library pods] -->|media-vault-pvc| NFS[NFS 10.10.10.104]
+    Immich[Immich] -->|library claims| NFS
+    Immich --> DB[CNPG PostgreSQL]
+    DB --> LH
+    Syncthing[Syncthing] -->|Warehouse claim| NFS
+```
+
+Replication is not backup history. Longhorn's default backup URL is unset, and
+the three live CNPG clusters have no configured CNPG backup schedule. RailWatch
+has a separate logical dump job that writes inside the cluster. Read
+[Storage and databases](Storage-and-databases) before planning a restore.
+
+## How to observe the platform
+
+Prometheus collects metrics through discovery resources and exporters. Grafana
+queries Prometheus and Loki; Alloy supplies pod logs to Loki. Metrics can work
+while logs fail, and an exporter can be healthy while a Grafana query uses the
+wrong labels. [Observability](Observability) traces these pipelines and their
+failure checks. [Secrets and identity](Secrets-and-identity) explains the active
+Sealed Secrets path; Vault and External Secrets are configured but unused.
+
+Next: [Networking and access](Networking-and-access), then
+[Storage and databases](Storage-and-databases). The [source repository](https://github.com/harish2k01/homelab-ops)
+contains the owning configuration; [Application guides](Application-guides)
+explains the services individually.

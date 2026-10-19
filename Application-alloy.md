@@ -1,130 +1,32 @@
-# alloy
+# 📥 Alloy log collection
 
-Collects and forwards telemetry from Kubernetes to the observability backends.
+Alloy is the log sender in namespace `monitoring`. Its DaemonSet discovers Kubernetes pods through the API, attaches namespace/app/container/pod labels, tails their logs using `loki.source.kubernetes`, and sends batches to **http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push**. Grafana queries Loki separately.
 
-**Use:** In use.  
-**Namespace:** `monitoring`. **Argo CD project:** `default`.
+The pipeline deliberately drops `kube-system` and `monitoring`. Missing logs from those namespaces are expected with this configuration. Debug logging is enabled, CPU is limited to **250m**, and Alloy clustering is disabled. Discovery currently has no node filter, so being a DaemonSet does not partition API log targets between replicas.
 
-Application definition: [argocd-apps/alloy.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/alloy.yaml).
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://grafana.github.io/helm-charts | `chart=alloy` | `1.11.0` | `alloy` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `alloy` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/alloy/values.yaml
-
-[charts/alloy/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/alloy/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `alloy.clustering.enabled` | `False` |
-| `alloy.resources.requests.cpu` | `50m` |
-| `alloy.resources.requests.memory` | `128Mi` |
-| `alloy.resources.limits.cpu` | `250m` |
-| `alloy.resources.limits.memory` | `256Mi` |
-| `image.registry` | `docker.io` |
-| `image.repository` | `grafana/alloy` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `configReloader.enabled` | `True` |
-| `configReloader.image.registry` | `quay.io` |
-| `configReloader.image.repository` | `prometheus-operator/prometheus-config-reloader` |
-| `configReloader.image.tag` | `v0.91.0@sha256:7d9e4eea5f1139e602508871f422b0116c60e87c662f3dcd234d5ab60cd0d8c1` |
-| `configReloader.image.pullPolicy` | `IfNotPresent` |
-| `configReloader.resources.requests.cpu` | `10m` |
-| `configReloader.resources.requests.memory` | `50Mi` |
-| `controller.type` | `daemonset` |
-| `controller.replicas` | `1` |
-| `controller.podDisruptionBudget.enabled` | `False` |
-| `controller.autoscaling.enabled` | `False` |
-| `controller.autoscaling.horizontal.enabled` | `False` |
-| `controller.autoscaling.vertical.enabled` | `False` |
-| `networkPolicy.enabled` | `False` |
-| `service.enabled` | `True` |
-| `service.type` | `ClusterIP` |
-| `service.nodePort` | `31128` |
-| `service.internalTrafficPolicy` | `Cluster` |
-| `service.externalTrafficPolicy` | `Cluster` |
-| `serviceMonitor.enabled` | `False` |
-| `ingress.enabled` | `False` |
-| `ingress.path` | `/` |
-| `ingress.faroPort` | `12347` |
-| `ingress.pathType` | `Prefix` |
-| `ingress.hosts[0]` | `chart-example.local` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `alloy.clustering.enabled`
-- `controller.autoscaling.enabled`
-- `controller.autoscaling.horizontal.enabled`
-- `controller.autoscaling.vertical.enabled`
-- `controller.podDisruptionBudget.enabled`
-- `ingress.enabled`
-- `networkPolicy.enabled`
-- `serviceMonitor.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `controller.affinity`
-- `controller.autoscaling.horizontal.scaleDown.policies`
-- `controller.autoscaling.horizontal.scaleUp.policies`
-- `controller.autoscaling.scaleDown.policies`
-- `controller.autoscaling.scaleUp.policies`
-- `controller.autoscaling.vertical.recommenders`
-- `controller.autoscaling.vertical.resourcePolicy.containerPolicies[0].maxAllowed`
-- `controller.autoscaling.vertical.resourcePolicy.containerPolicies[0].minAllowed`
-- `controller.autoscaling.vertical.updatePolicy`
-- `controller.nodeSelector`
-- `controller.tolerations`
-- `ingress.annotations`
-- `ingress.extraPaths`
-- `ingress.labels`
-- `ingress.tls`
-- `networkPolicy.ingress[0]`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+## When application logs disappear
 
 ```sh
-argocd app get alloy
-argocd app diff alloy
-kubectl -n monitoring get pods,services,pvc
+kubectl -n monitoring get daemonset alloy
+kubectl -n monitoring get pods -l app.kubernetes.io/name=alloy -o wide
+kubectl -n monitoring logs daemonset/alloy -c alloy --tail=100
+kubectl -n monitoring get configmap alloy -o yaml
+kubectl get --raw /api/v1/namespaces/monitoring/services/loki:3100/proxy/ready
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Look for discovery errors, forbidden pod/log requests, failed pushes, or Loki 429/5xx responses. Loki readiness should return `ready`. A healthy Loki with Alloy tail failures puts the problem before ingestion. If both work, verify Grafana's Loki data source and label/time-range selection; do not use Prometheus target health as proof of log collection.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## When an Alloy pod runs but never becomes ready
+
+The live investigation found `alloy-sjkzn` on `apollo` timing out at `:12345/-/ready`, log-tail/API waits, and CPU throttling at the 250m limit. This is a known investigation lead, not a completed fix.
+
+```sh
+kubectl -n monitoring describe pod alloy-sjkzn
+kubectl -n monitoring logs alloy-sjkzn -c alloy --tail=100
+kubectl -n monitoring top pod --containers
+kubectl -n monitoring get events --field-selector involvedObject.name=alloy-sjkzn
+```
+
+Compare replicas and investigate duplicate target collection, API client pressure, and CPU together. A larger readiness timeout would hide a symptom without restoring failed tails. Before changing partitioning, decide whether node-local discovery or clustered target ownership is intended; validate that each application is collected once afterward.
+
+Sources: [Alloy configuration](https://github.com/harish2k01/homelab-ops/blob/main/charts/alloy/values.yaml). Related: [Loki](Application-loki), [Observability](Observability).

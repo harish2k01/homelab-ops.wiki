@@ -1,96 +1,45 @@
-# flaresolverr
+# 🧩 FlareSolverr — internal browser-challenge helper
 
-Browser-backed challenge-solving endpoint available to compatible media indexer integrations.
+FlareSolverr supplies a browser-based HTTP solver to clients that explicitly configure it. It runs without a persistent volume or public HTTPRoute; it does not download media or manage indexers itself.
 
-**Use:** In use.  
-**Namespace:** `media`. **Argo CD project:** `default`.
+## Connection and storage reference
 
-Application definition: [argocd-apps/flaresolverr.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/flaresolverr.yaml).
+| Item | Address or setting |
+| --- | --- |
+| Namespace / workload | `media` / Deployment `flaresolverr` |
+| Internal endpoint | `http://flaresolverr.media.svc.cluster.local:8191` |
+| Browser access | No HTTPRoute; cluster-internal helper |
+| Configuration | No persistent configuration claim |
 
-## Place in the media workflow
+## How this deployment is arranged
 
-This workload runs in the shared `media` namespace. Its image, HTTP exposure,
-configuration persistence, and resource budget are recorded in the values below.
-The shared storage layer is explained in [Media services](Media-services) and
-[Storage and databases](Storage-and-databases).
+This deployment is deliberately an ephemeral internal helper: no configuration PVC and no browser hostname. Prowlarr must opt in through its proxy configuration. The helper is available over the Service network and does not need access to the NFS media or application configuration databases.
 
-Kubernetes supplies deployment and network endpoints. Indexer accounts, download
-client connections, library paths, API keys, subtitle providers, and request-server
-connections configured inside the application are a separate integration layer.
-Installing the chart does not populate those UI-managed connections. The main,
-4K, and anime instances remain separate Applications so their state and selected
-libraries can differ.
+## Prowlarr reports a solver or challenge error
 
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=flaresolverr` | `0.1.2` | `flaresolverr` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `flaresolverr` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/flaresolverr/values.yaml
-
-[charts/flaresolverr/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/flaresolverr/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `env.LOG_LEVEL` | `info` |
-| `env.LOG_HTML` | `false` |
-| `env.CAPTCHA_SOLVER` | `none` |
-| `env.TZ` | `Asia/Kolkata` |
-| `persistence.config.enabled` | `False` |
-| `httpRoute.enabled` | `False` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `httpRoute.enabled`
-- `persistence.config.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| — | — | Supporting configuration is supplied through chart values; no separate resource source is declared | — |
-
-## Operations
+First check the configured proxy URL and associated tags in Prowlarr: `http://flaresolverr.media.svc.cluster.local:8191`. An installed helper does not attach itself to an indexer. Check that the problematic indexer actually selects that proxy.
 
 ```sh
-argocd app get flaresolverr
-argocd app diff flaresolverr
-kubectl -n media get pods,services,pvc
+kubectl -n media get pods -l app.kubernetes.io/instance=flaresolverr
+kubectl -n media get svc flaresolverr
+kubectl -n media get endpointslices -l kubernetes.io/service-name=flaresolverr
+kubectl -n media logs deploy/flaresolverr --tail=150
+kubectl -n media port-forward svc/flaresolverr 18191:8191
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Expect a ready endpoint on TCP 8191. While port-forward runs, open `http://localhost:18191/` or run `curl http://localhost:18191/`. A ready response establishes that the helper process is reachable; it does not establish that a particular website challenge can be solved. Stop the port-forward with Ctrl+C.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+Correlate the Prowlarr test time with FlareSolverr logs. No corresponding request suggests URL, network or tag selection trouble. A browser launch error or crash is a helper/pod problem. A request reaching the helper and ending with challenge/timeout failure is a site-specific compatibility or timeout problem; inspect that result before increasing timeouts.
+
+## Restarts, slow solves and lost sessions
+
+```sh
+kubectl -n media describe pod -l app.kubernetes.io/instance=flaresolverr
+kubectl -n media top pod -l app.kubernetes.io/instance=flaresolverr
+```
+
+Events, termination reason and resource use distinguish scheduling, image and browser resource failures. `top` requires the metrics API; an unavailable metrics response is not proof of an idle process. The repository sets no explicit CPU/memory requests or limits for this workload. Browser activity can consume substantially more resources than the idle helper.
+
+`LOG_LEVEL=info`, `LOG_HTML=false` and `CAPTCHA_SOLVER=none` are intentional values. There is no persisted configuration claim, so do not expect browser sessions to survive pod replacement. Do not enable HTML logging casually: page contents or cookies can contain sensitive session data.
+
+Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/flaresolverr.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/flaresolverr/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

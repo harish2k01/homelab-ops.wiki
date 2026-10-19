@@ -1,76 +1,66 @@
-# gh-runner-scale-set-controller
+# 🛠️ ARC controller
 
-The ARC controller reconciles repository-scoped runner scale sets and their lifecycle; its GitHub App credential is supplied separately.
+The controller manages all eight repository-specific GitHub runner scale sets in
+`arc-systems`. It watches desired runner capacity and creates listeners and
+ephemeral worker resources. It does not execute every workflow itself: the
+repository's scale set supplies the actual worker pod.
 
-**Use:** In use.  
-**Namespace:** `arc-systems`. **Argo CD project:** `default`.
+The Deployment and ServiceAccount are both `arc-gha-rs-controller`. Scale sets
+reference GitHub registration Secret `arc-github-app`. The controller's Kubernetes
+permissions and that Secret's GitHub App permissions are different failure
+boundaries.
 
-Application definition: [argocd-apps/gh-runner-scale-set-controller.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/gh-runner-scale-set-controller.yaml).
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller | `path=.` | `0.14.0` | `arc` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `gh-runner-scale-set-controller` |
-| 3 | https://github.com/harish2k01/homelab-ops | `path=manifests/actions-runner-controller` | `main` | `gh-runner-scale-set-controller` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`, `ServerSideApply=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/actions-runner-controller/gha-runner-scale-set-controller/values.yaml
-
-[charts/actions-runner-controller/gha-runner-scale-set-controller/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/actions-runner-controller/gha-runner-scale-set-controller/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `replicaCount` | `1` |
-| `image.repository` | `ghcr.io/actions/gha-runner-scale-set-controller` |
-| `image.pullPolicy` | `IfNotPresent` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `affinity`
-- `nodeSelector`
-- `resources`
-- `tolerations`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| SealedSecret | `arc-github-app` | Encrypted credential delivery; payload omitted. | [manifests/actions-runner-controller/arc-github-app-secret.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/actions-runner-controller/arc-github-app-secret.yaml) |
-
-## Operations
-
-```sh
-argocd app get gh-runner-scale-set-controller
-argocd app diff gh-runner-scale-set-controller
-kubectl -n arc-systems get pods,services,pvc
+```mermaid
+flowchart LR
+    GH[GitHub queued job] --> Listener[Repository scale-set listener]
+    Listener --> Capacity[Desired worker capacity]
+    ARC[arc-gha-rs-controller] --> Worker[Ephemeral runner pod]
+    Capacity --> ARC
+    Worker --> Job[Workflow steps]
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+## All runner repositories stop receiving workers
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+```sh
+kubectl -n arc-systems get deployment arc-gha-rs-controller
+kubectl -n arc-systems get pods -o wide
+kubectl -n arc-systems get autoscalingrunnersets
+kubectl -n arc-systems logs deployment/arc-gha-rs-controller --since=15m --tail=150
+kubectl -n arc-systems get events --sort-by=.lastTimestamp
+```
+
+The controller should have a ready replica and each set should have a listener.
+If the controller is unready, describe its pod and inspect the failing container.
+If it is ready but reports API authorization errors, identify whether the rejected
+operation is Kubernetes resource creation or GitHub registration. Replacing
+workers will not correct the relevant RoleBinding or GitHub App installation.
+
+If only one repository is affected, begin with its listener and
+[repository-specific guide](CI-and-runners). A healthy set can have zero idle
+workers because every set permits scaling to zero. Check the GitHub job's
+environment/concurrency state before treating a queue as missing capacity.
+
+## Controller works but a new scale set does not appear
+
+```sh
+kubectl -n argocd get application gh-runner-scale-set-controller
+kubectl get crd autoscalingrunnersets.actions.github.com
+kubectl -n arc-systems get secret arc-github-app -o name
+```
+
+Check the new set's own Argo Application and source retrieval next. A CRD's
+presence establishes that the API type exists, not that the controller and
+registration work. The Secret check above prints only its name. Inspect GitHub
+App installation permissions in GitHub when registration is rejected; do not
+copy credential values into logs or values files.
+
+## Change and recovery boundary
+
+The controller is stateless coordination infrastructure; runner job workspaces
+are ephemeral. Replacing the controller can interrupt capacity reconciliation
+for every repository, while changing an individual scale set has narrower
+scope. Fix its owning [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/actions-runner-controller/gha-runner-scale-set-controller/values.yaml)
+and [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/gh-runner-scale-set-controller.yaml)
+through GitOps. Preserve GitHub registration and Secret delivery when recovering
+the cluster; an empty controller installation cannot reconstruct external GitHub
+App credentials.

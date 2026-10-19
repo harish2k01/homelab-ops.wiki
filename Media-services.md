@@ -1,44 +1,82 @@
-# Media services
+# 🎬 Media services — follow a request to playback
 
-## Shared storage and application roles
+The stack runs in namespace `media`. The most useful way to debug it is to identify where a title stops moving: request, indexer search, download, import, subtitles, library scan or playback. A ready pod at a later stage cannot repair a failed earlier handoff.
 
-The media stack runs in namespace `media`. Its shared `media-vault-pvc` is an explicitly bound ReadWriteMany NFS claim supplied by the `infra` Application. Application configuration databases are separate, generally small Longhorn claims. Keeping the configuration database separate from the media library lets the applications share files without sharing their internal application databases.
+Read this chapter first, then follow [Seerr](Application-seerr) → [Prowlarr](Application-prowlarr) → [qBittorrent](Application-qbittorrent) → the relevant [movie](Application-radarr) or [series](Application-sonarr) importer → [Bazarr](Application-bazarr) → [Jellyfin](Application-jellyfin). Use the separate 4K/anime guides when that instance owns the title.
 
-| Application | Role and integration |
-| --- | --- |
-| Seerr | Request and discovery interface for the media ecosystem |
-| Prowlarr | Indexer management for the automation applications |
-| Radarr / Radarr4k | Separate movie automation instances |
-| Sonarr / Sonarranime | Separate series automation instances |
-| Bazarr / Bazarr4k | Separate subtitle automation instances |
-| qBittorrent | Download client; shared library/download filesystem access |
-| FlareSolverr | Helper endpoint available to compatible indexer integrations |
-| Tor proxy | Separate proxy workload available to configured clients |
-| Jellyfin | Library indexing, streaming, and hardware-assisted media processing |
-| qBittorrent exporter | Exposes authenticated client telemetry to the monitoring stack |
-
-The ordinary automation path is request → automation application → configured indexer/download client → completed files on shared storage → library import → Jellyfin playback. The repository deploys these components and their storage/network access. API keys, root folders, profiles, indexers, client connections, and request-to-library settings can live in application databases or be configured through their UIs. Component presence alone does not prove every possible cross-application integration has been configured.
-
-## Path consistency
-
-qBittorrent, Radarr, Radarr4k, Sonarr, Sonarranime, Bazarr, and Bazarr4k mount the same media claim read/write at `/vault`. The common container path avoids unnecessary remote path mappings when each application's own configuration uses matching paths. Many of these containers run with UID/GID 1000, so NFS ownership and permissions must permit the intended reads, writes, renames, and imports.
-
-Jellyfin mounts that same claim read-only and exposes selected subdirectories as `/data/english`, `/data/english-uhd`, `/data/tamil`, `/data/tamil-uhd`, `/tv`, `/anime`, and `/data/music`. Its writable configuration is a separate 32 GiB Longhorn claim. Jellyfin also mounts host `/dev/dri` for hardware acceleration. Device availability, access permissions, driver support, and Jellyfin's own playback configuration determine whether a particular transcode actually uses hardware.
-
-The qBittorrent values set Web UI port 8080 and torrenting port 6881. A Web UI route does not establish externally reachable peer connectivity on the torrenting port; service protocol, router/NAT behavior, and client settings have separate roles.
-
-## Diagnosing an import or playback failure
-
-First identify the stage: discovery, download, import, library scan, or playback. If a download succeeds but import fails, compare the exact completed-download path reported by the client with the path visible to the importing application, then inspect ownership and permissions. If the library imports but Jellyfin cannot see it, compare Jellyfin's subPath mounts and configured library locations. Read-only Jellyfin access is intentional; repair or organize files through the appropriate writable path.
-
-```sh
-kubectl -n media get pods,service,pvc
-kubectl -n media get httproute
-kubectl -n media describe pvc media-vault-pvc
-kubectl -n media describe pod <affected-pod>
-kubectl -n media logs <affected-pod> --tail=100
+```mermaid
+flowchart LR
+  User[Request] --> Seerr
+  Seerr --> Arr[Radarr / Radarr4k / Sonarr / Sonarranime]
+  Prowlarr -->|Indexer definitions and searches| Arr
+  FlareSolverr -. Optional configured proxy .-> Prowlarr
+  Arr -->|Release sent to client| QB[qBittorrent]
+  QB -->|Writes downloads at /vault| NFS[Shared NFS media]
+  Arr -->|Imports into library at /vault| NFS
+  Arr -. Library inventory .-> Bazarr[Bazarr / Bazarr4k]
+  Bazarr -->|Writes subtitle sidecars| NFS
+  NFS -->|Declared read-only subPaths| Jellyfin[Jellyfin: absent from captured cluster]
 ```
 
-Review application logs locally because URLs and account-specific details may appear in them. For transcoding, inspect the active playback/transcode report and pod device availability; a mounted `/dev/dri` is only one prerequisite. For absent qBittorrent metrics, inspect exporter authentication and Prometheus discovery independently of whether the client is downloading.
+The arrows show the intended application workflow, which must be connected in each service’s UI; Kubernetes confirms the workload, Service and mount layer. The shared NFS paths are declared and mounted for the running automation apps. The Jellyfin branch is repository configuration awaiting a verified deployment location.
 
-Sources: [media volume](https://github.com/harish2k01/homelab-ops/tree/main/infra/media), [Jellyfin values](https://github.com/harish2k01/homelab-ops/blob/main/charts/jellyfin/values.yaml), [qBittorrent values](https://github.com/harish2k01/homelab-ops/blob/main/charts/qbittorrent/values.yaml), [Sonarr values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarr/values.yaml), [Radarr values](https://github.com/harish2k01/homelab-ops/blob/main/charts/radarr/values.yaml), [Bazarr values](https://github.com/harish2k01/homelab-ops/blob/main/charts/bazarr/values.yaml), [application catalog](Application-catalog).
+## Pipeline and service addresses
+
+| Stage | Component and internal endpoint | Check first |
+| --- | --- | --- |
+| Request | [Seerr](Application-seerr), `seerr.media.svc.cluster.local:5055` | Target server, root folder, profile and request error |
+| Indexer search | [Prowlarr](Application-prowlarr), `prowlarr.media.svc.cluster.local:9696` | Interactive search, indexer tests and application sync |
+| Optional challenge helper | [FlareSolverr](Application-flaresolverr), `flaresolverr.media.svc.cluster.local:8191` | Proxy tags and request logs; no public route |
+| Movie automation | [Radarr](Application-radarr) / [Radarr 4K](Application-radarr4k), service `radarr` / `radarr4k`, port 7878 | Queue warning, completed path and profile rejection |
+| Series automation | [Sonarr](Application-sonarr) / [Sonarr Anime](Application-sonarranime), service `sonarr` / `sonarranime`, port 8989 | Episode match, queue warning and root folder |
+| Download | [qBittorrent](Application-qbittorrent), `qbittorrent.media.svc.cluster.local:8080` | Client connection, category, save path and tracker state |
+| Subtitles | [Bazarr](Application-bazarr) / [Bazarr 4K](Application-bazarr4k), service `bazarr` / `bazarr4k`, port 6767 | Library connection, language profile and file permissions |
+| Playback | [Jellyfin](Application-jellyfin), declared but absent from captured cluster inventory | Establish actual server location before testing playback |
+
+UI-managed credentials, API connections, profiles and root folders are stored in the applications’ configuration databases. Their actual selected values were not inspected by querying Kubernetes. Each runbook explains where to check them without publishing credentials.
+
+## Shared storage: the path that must agree
+
+`media-vault-pv` is a static NFS CSI volume using **10.10.10.104:/mnt/MasterPool/Vault**. It binds to `media/media-vault-pvc`, requests 1Ti, uses ReadWriteMany with an empty storage class, and has reclaim policy **Retain**. The 1Ti declaration is not a measurement of remaining space on TrueNAS.
+
+qBittorrent, both Radarr instances, both Sonarr instances and both Bazarr instances mount that claim read/write at `/vault`. Their configured UID/GID and fsGroup are 1000. A download path `/vault/...` should refer to the same file in every one of those pods. A remote-path mapping is not normally needed when both applications already use that path. The application-specific root folder, download category and save directory still need to agree.
+
+Jellyfin’s declared mounts are read-only subPaths such as `/data/english` for `Movies/English Movies HD` and `/tv` for `Shows/Shows`; the full translation table is in its runbook. Prowlarr, Seerr and FlareSolverr do not need the shared media mount. Application configuration lives separately on individual Longhorn claims (`/config` for most apps, `/app/config` for Seerr), so a broken configuration volume and a broken NFS export have different symptoms and recovery paths.
+
+## Download succeeded, import failed
+
+1. Read the exact completed file path and warning in the importing app’s queue.
+2. Find the same torrent in qBittorrent and compare its actual save path/category.
+3. Inspect that directory in both pods, then inspect the destination root folder. Do not start with a blind permission change or remove the torrent.
+
+```sh
+kubectl -n media get pods,svc,pvc
+kubectl -n media describe pvc media-vault-pvc
+kubectl get pv media-vault-pv
+kubectl -n media exec deploy/qbittorrent -- sh -c 'id; df -h /vault; ls -ld /vault /vault/Movies /vault/Shows'
+kubectl -n media exec deploy/radarr -- sh -c 'id; ls -ld /vault /vault/Movies'
+kubectl -n media logs deploy/radarr --tail=150
+```
+
+Use `deploy/radarr4k`, `deploy/sonarr` or `deploy/sonarranime` for the affected importer. Claims should be `Bound`; both containers should see the same file tree with UID/GID 1000. Check the specific file’s parent directory because readable mount roots do not establish nested write/rename access. Missing paths indicate path configuration or directory naming; permission failures indicate NFS ownership/ACLs; `FailedMount` across several apps points to the NFS server/export or CSI path. Follow [Live storage reference](Live-storage-reference) for server/export details.
+
+## Browser failure versus application failure
+
+The internal browser hostnames use `*.k8s.harish2k01.xyz`, with HTTPRoutes attached to `traefik/traefik-gateway`, section `websecure`. They are not the public `*.harish2k01.xyz` exposure path. For example, `radarr-4k.k8s.harish2k01.xyz` routes to Service `radarr4k`, and `jellyseerr.k8s.harish2k01.xyz` routes to Service `seerr`.
+
+```sh
+kubectl -n media get httproute
+kubectl -n media describe httproute radarr
+kubectl -n media get endpointslices -l kubernetes.io/service-name=radarr
+kubectl -n media port-forward svc/radarr 17878:7878
+```
+
+An accepted route with resolved references still needs a ready Service endpoint. If `http://localhost:17878` works while the hostname fails, follow DNS/TLS/Gateway checks in [Networking and access](Networking-and-access). If localhost fails too, inspect the pod/configuration volume first. Port-forward remains localhost-only and runs until Ctrl+C.
+
+qBittorrent's TCP 8080 Service is only the Web UI: the captured deployment has no peer TCP/UDP 6881 Service. Incoming torrent connectivity needs its own network design. FlareSolverr has no HTTPRoute, and Tor is a separate SOCKS helper at `tor-proxy.media.svc.cluster.local:9150`; the application UIs decide whether those helpers are used.
+
+## Recovery boundaries
+
+Preserve the original `/config` claim when a setup wizard unexpectedly appears; replacing it can lose accounts, library settings, indexer definitions and request history while media files remain intact. NFS media and Longhorn configuration also need separate backup coverage. Retain policy protects against automatic PV deletion, not accidental file deletion or loss of the NFS server. See [Storage and databases](Storage-and-databases) and the individual runbook before changing storage.
+
+Sources: [media PV](https://github.com/harish2k01/homelab-ops/blob/main/infra/media/media-vault-pv.yaml), [media PVC](https://github.com/harish2k01/homelab-ops/blob/main/infra/media/media-vault-pvc.yaml), [media chart values](https://github.com/harish2k01/homelab-ops/tree/main/charts), [application catalog](Application-catalog).

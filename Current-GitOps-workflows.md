@@ -1,9 +1,9 @@
-# GitOps workflows on the documented main revision
+# GitOps pipeline before PR #265
 
-This page records the delivery implementation at
+This historical page records the delivery implementation at
 [`19749ec`](https://github.com/harish2k01/homelab-ops/tree/19749ec9dc732540962bacc686be0d6e12bdef94),
 the accepted repository configuration when this wiki was assembled on 19 October
-2026. The [workflow update](GitOps-workflows) documents its prepared replacement.
+2026. PR #265 has since merged; [GitOps workflows](GitOps-workflows) documents the replacement and its current approval behavior.
 
 ## Pull-request preview
 

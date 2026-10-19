@@ -28,7 +28,7 @@ kubectl -n <namespace> describe pvc <claim>
 kubectl -n <namespace> get events --sort-by=.lastTimestamp
 ```
 
-Check scheduling constraints and resource requests, then claim binding and mount events. Cloudflared requires two eligible zones for its two spread replicas. SMART exporters require a classified bare-metal node. A Bound NFS claim can still fail due to server reachability or permissions; a Longhorn claim can fail attachment or become degraded. Follow [Storage and databases](Storage-and-databases) before changing or recreating persistent resources.
+Check scheduling constraints and resource requests, then claim binding and mount events. Cloudflared balances replicas across eligible labeled zones but does not declare a two-zone minimum. SMART exporters require a classified bare-metal node. A Bound NFS claim can still fail due to server reachability or permissions; a Longhorn claim can fail attachment or become degraded. Follow [Storage and databases](Storage-and-databases) before changing or recreating persistent resources.
 
 ## Database connection fails
 

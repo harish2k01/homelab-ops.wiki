@@ -1,272 +1,86 @@
-# traefik
+# 🌐 Traefik gateway
 
-Gateway API data plane for HTTP routing and TLS termination, exposed through a LoadBalancer Service.
+Traefik is the HTTP routing and TLS termination point at `10.10.10.252`. MetalLB
+advertises that LAN address for Service `traefik/traefik`. The Gateway API objects
+then select the listener, hostname/path, and application backend. No Kubernetes
+Ingress objects were present in the audited cluster, so start with HTTPRoutes
+rather than looking for an NGINX Ingress rule.
 
-**Use:** In use.  
-**Namespace:** `traefik`. **Argo CD project:** `default`.
+## How a request is selected
 
-Application definition: [argocd-apps/traefik.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/traefik.yaml).
+`traefik-gateway` uses GatewayClass `traefik`. Listener `web` accepts HTTP on80;
+`websecure` accepts HTTPS on443 and uses `wildcard-k8s`. Routes can attach from
+other namespaces. Most application HTTPRoutes explicitly select `websecure`.
+SonarQube's route omits `sectionName` and attaches to both listeners; an accepted
+HTTP listener does not automatically imply HTTP-to-HTTPS redirection.
 
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://traefik.github.io/charts | `chart=traefik` | `41.1.0` | `traefik` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `traefik` |
-| 3 | https://github.com/harish2k01/homelab-ops | `path=manifests/traefik` | `main` | `traefik` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/traefik/values.yaml
-
-[charts/traefik/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/traefik/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `image.pullPolicy` | `IfNotPresent` |
-| `deployment.enabled` | `True` |
-| `deployment.replicas` | `1` |
-| `podDisruptionBudget.enabled` | `False` |
-| `ingressClass.enabled` | `False` |
-| `experimental.fastProxy.enabled` | `False` |
-| `experimental.kubernetesGateway.enabled` | `False` |
-| `gateway.enabled` | `False` |
-| `gateway.listeners.web.port` | `8000` |
-| `gatewayClass.enabled` | `False` |
-| `ingressRoute.dashboard.enabled` | `False` |
-| `ingressRoute.healthcheck.enabled` | `False` |
-| `updateStrategy.type` | `RollingUpdate` |
-| `providers.kubernetesCRD.enabled` | `False` |
-| `providers.kubernetesIngress.enabled` | `False` |
-| `providers.kubernetesIngress.allowExternalNameServices` | `False` |
-| `providers.kubernetesIngress.allowEmptyServices` | `True` |
-| `providers.kubernetesIngress.disableIngressClassLookup` | `False` |
-| `providers.kubernetesIngress.publishedService.enabled` | `True` |
-| `providers.kubernetesIngress.nativeLBByDefault` | `False` |
-| `providers.kubernetesIngress.strictPrefixMatching` | `False` |
-| `providers.kubernetesGateway.enabled` | `True` |
-| `providers.kubernetesGateway.statusAddress.service.enabled` | `True` |
-| `providers.file.enabled` | `False` |
-| `providers.kubernetesIngressNGINX.enabled` | `False` |
-| `providers.kubernetesIngressNGINX.publishService.enabled` | `False` |
-| `providers.kubernetesIngressNGINX.modsec.enabled` | `False` |
-| `providers.knative.enabled` | `False` |
-| `log.otlp.enabled` | `False` |
-| `log.otlp.http.enabled` | `False` |
-| `log.otlp.grpc.enabled` | `False` |
-| `accessLog.enabled` | `True` |
-| `accessLog.otlp.enabled` | `False` |
-| `accessLog.otlp.http.enabled` | `False` |
-| `accessLog.otlp.grpc.enabled` | `False` |
-| `metrics.addInternals` | `False` |
-| `metrics.prometheus.entryPoint` | `metrics` |
-| `metrics.prometheus.manualRouting` | `False` |
-| `metrics.prometheus.service.enabled` | `False` |
-| `metrics.prometheus.serviceMonitor.enabled` | `False` |
-| `metrics.prometheus.serviceMonitor.apiVersion` | `monitoring.coreos.com/v1` |
-| `metrics.prometheus.serviceMonitor.honorLabels` | `False` |
-| `metrics.prometheus.serviceMonitor.honorTimestamps` | `False` |
-| `metrics.prometheus.serviceMonitor.enableHttp2` | `False` |
-| `metrics.prometheus.serviceMonitor.followRedirects` | `False` |
-| `metrics.prometheus.prometheusRule.enabled` | `False` |
-| `metrics.prometheus.prometheusRule.apiVersion` | `monitoring.coreos.com/v1` |
-| `metrics.otlp.enabled` | `False` |
-| `metrics.otlp.http.enabled` | `False` |
-| `metrics.otlp.grpc.enabled` | `False` |
-| `metrics.otlp.grpc.insecure` | `False` |
-| `ocsp.enabled` | `False` |
-| `tracing.otlp.enabled` | `False` |
-| `tracing.otlp.http.enabled` | `False` |
-| `tracing.otlp.grpc.enabled` | `False` |
-| `global.azure.enabled` | `False` |
-| `ports.traefik.port` | `8080` |
-| `ports.web.port` | `80` |
-| `ports.websecure.port` | `443` |
-| `ports.websecure.http.tls.enabled` | `True` |
-| `ports.websecure.http3.enabled` | `False` |
-| `ports.metrics.port` | `9100` |
-| `ports.metrics.expose.default` | `False` |
-| `ports.metrics.exposedPort` | `9100` |
-| `ports.metrics.protocol` | `TCP` |
-| `service.enabled` | `True` |
-| `service.single` | `True` |
-| `service.annotations.metallb.io/loadBalancerIPs` | `[private address]` |
-| `service.annotations.metallb.io/allow-shared-ip` | `homelab-gateway` |
-| `service.spec.type` | `LoadBalancer` |
-| `autoscaling.enabled` | `False` |
-| `autoscaling.scaleTargetRef.apiVersion` | `apps/v1` |
-| `persistence.enabled` | `False` |
-| `persistence.name` | `data` |
-| `persistence.accessMode` | `ReadWriteOnce` |
-| `persistence.size` | `128Mi` |
-| `persistence.path` | `/data` |
-| `rbac.enabled` | `True` |
-| `securityContext.allowPrivilegeEscalation` | `False` |
-| `securityContext.capabilities.drop[0]` | `ALL` |
-| `securityContext.readOnlyRootFilesystem` | `True` |
-| `podSecurityContext.runAsGroup` | `65532` |
-| `podSecurityContext.runAsNonRoot` | `True` |
-| `podSecurityContext.runAsUser` | `65532` |
-| `podSecurityContext.seccompProfile.type` | `RuntimeDefault` |
-| `hub.apimanagement.enabled` | `False` |
-| `hub.apimanagement.admission.secretName` | `hub-agent-cert` |
-| `hub.mcpgateway.enabled` | `False` |
-| `hub.aigateway.enabled` | `False` |
-| `hub.providers.consulCatalogEnterprise.enabled` | `False` |
-| `hub.providers.microcks.enabled` | `False` |
-| `hub.providers.multicluster.enabled` | `False` |
-| `hub.providers.nutanixPrismCentral.enabled` | `False` |
-| `hub.tracing.additionalTraceHeaders.enabled` | `False` |
-| `oci_meta.enabled` | `False` |
-| `enabled` | `True` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `accessLog.otlp.enabled`
-- `accessLog.otlp.grpc.enabled`
-- `accessLog.otlp.http.enabled`
-- `autoscaling.enabled`
-- `experimental.fastProxy.enabled`
-- `experimental.kubernetesGateway.enabled`
-- `gateway.enabled`
-- `gatewayClass.enabled`
-- `global.azure.enabled`
-- `hub.aigateway.enabled`
-- `hub.apimanagement.enabled`
-- `hub.mcpgateway.enabled`
-- `hub.providers.consulCatalogEnterprise.enabled`
-- `hub.providers.microcks.enabled`
-- `hub.providers.multicluster.enabled`
-- `hub.providers.nutanixPrismCentral.enabled`
-- `hub.tracing.additionalTraceHeaders.enabled`
-- `ingressClass.enabled`
-- `ingressRoute.dashboard.enabled`
-- `ingressRoute.healthcheck.enabled`
-- `log.otlp.enabled`
-- `log.otlp.grpc.enabled`
-- `log.otlp.http.enabled`
-- `metrics.otlp.enabled`
-- `metrics.otlp.grpc.enabled`
-- `metrics.otlp.http.enabled`
-- `metrics.prometheus.prometheusRule.enabled`
-- `metrics.prometheus.service.enabled`
-- `metrics.prometheus.serviceMonitor.enabled`
-- `oci_meta.enabled`
-- `ocsp.enabled`
-- `persistence.enabled`
-- `podDisruptionBudget.enabled`
-- `ports.websecure.http3.enabled`
-- `providers.file.enabled`
-- `providers.knative.enabled`
-- `providers.kubernetesCRD.enabled`
-- `providers.kubernetesIngress.enabled`
-- `providers.kubernetesIngressNGINX.enabled`
-- `providers.kubernetesIngressNGINX.modsec.enabled`
-- `providers.kubernetesIngressNGINX.publishService.enabled`
-- `tracing.otlp.enabled`
-- `tracing.otlp.grpc.enabled`
-- `tracing.otlp.http.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `affinity`
-- `autoscaling.behavior`
-- `autoscaling.maxReplicas`
-- `autoscaling.metrics`
-- `autoscaling.minReplicas`
-- `ingressClass.name`
-- `ingressRoute.dashboard.annotations`
-- `ingressRoute.dashboard.labels`
-- `ingressRoute.dashboard.middlewares`
-- `ingressRoute.dashboard.tls`
-- `ingressRoute.healthcheck.annotations`
-- `ingressRoute.healthcheck.labels`
-- `ingressRoute.healthcheck.middlewares`
-- `ingressRoute.healthcheck.tls`
-- `nodeSelector`
-- `persistence.existingClaim`
-- `providers.kubernetesCRD.ingressClass`
-- `providers.kubernetesIngress.crossProviderNamespaces`
-- `providers.kubernetesIngress.ingressClass`
-- `providers.kubernetesIngress.ingressEndpoint.hostname`
-- `providers.kubernetesIngress.ingressEndpoint.ip`
-- `providers.kubernetesIngress.labelSelector`
-- `providers.kubernetesIngress.namespaces`
-- `providers.kubernetesIngress.publishedService.pathOverride`
-- `providers.kubernetesIngressNGINX.allowCrossNamespaceResources`
-- `providers.kubernetesIngressNGINX.allowSnippetAnnotations`
-- `providers.kubernetesIngressNGINX.certAuthFilePath`
-- `providers.kubernetesIngressNGINX.clientBodyBufferSize`
-- `providers.kubernetesIngressNGINX.customHTTPErrors`
-- `providers.kubernetesIngressNGINX.defaultBackendService`
-- `providers.kubernetesIngressNGINX.endpoint`
-- `providers.kubernetesIngressNGINX.globalAllowedResponseHeaders`
-- `providers.kubernetesIngressNGINX.globalAuthUrl`
-- `providers.kubernetesIngressNGINX.ipAllowListStrategy.excludedIPS`
-- `providers.kubernetesIngressNGINX.modsec.snippet`
-- `providers.kubernetesIngressNGINX.proxyBodySize`
-- `providers.kubernetesIngressNGINX.proxyBufferSize`
-- `providers.kubernetesIngressNGINX.proxyBuffering`
-- `providers.kubernetesIngressNGINX.proxyBuffersNumber`
-- `providers.kubernetesIngressNGINX.proxyConnectTimeout`
-- `providers.kubernetesIngressNGINX.proxyNextUpstream`
-- `providers.kubernetesIngressNGINX.proxyNextUpstreamTimeout`
-- `providers.kubernetesIngressNGINX.proxyNextUpstreamTries`
-- `providers.kubernetesIngressNGINX.proxyReadTimeout`
-- `providers.kubernetesIngressNGINX.proxyRequestBuffering`
-- `providers.kubernetesIngressNGINX.proxySendTimeout`
-- `providers.kubernetesIngressNGINX.publishService.pathOverride`
-- `providers.kubernetesIngressNGINX.publishStatusAddress`
-- `providers.kubernetesIngressNGINX.strictValidatePathType`
-- `providers.kubernetesIngressNGINX.throttleDuration`
-- `providers.kubernetesIngressNGINX.token`
-- `providers.kubernetesIngressNGINX.upstreamKeepaliveTimeout`
-- `providers.kubernetesIngressNGINX.watchNamespace`
-- `providers.kubernetesIngressNGINX.watchNamespaceSelector`
-- `resources`
-- `tolerations`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| GatewayClass | `traefik` | Controller: traefik.io/gateway-controller | [manifests/traefik/traefik-gateway-class.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/traefik/traefik-gateway-class.yaml) |
-| Gateway | `traefik-gateway` | GatewayClass: traefik; listener protocols: HTTP, HTTPS | [manifests/traefik/traefik-gateway.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/traefik/traefik-gateway.yaml) |
-| HTTPRoute | `traefik-dashboard` | Gateway: /traefik-gateway; Backends: api@internal:; Hosts: traefik.k8s.harish2k01.xyz | [manifests/traefik/traefik-route-dashboard.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/traefik/traefik-route-dashboard.yaml) |
-
-## Operations
-
-```sh
-argocd app get traefik
-argocd app diff traefik
-kubectl -n traefik get pods,services,pvc
+```mermaid
+flowchart LR
+    Host[Host / SNI and URL path] --> LB[10.10.10.252:443]
+    LB --> TLS[websecure / wildcard-k8s]
+    TLS --> Route[HTTPRoute hostname and path match]
+    Route --> Service[Backend Service port]
+    Service --> Ready[Ready EndpointSlice address]
+    Ready --> Pod[Application pod]
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Traefik shares `.252` with Syncthing through MetalLB's `homelab-gateway` sharing
+key. Their ports differ. AdGuard uses `.251`; the two-address pool is fully
+allocated. A LoadBalancer shortage is not repaired by changing an HTTPRoute.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## A hostname returns 404
+
+```sh
+kubectl -n traefik get gateway traefik-gateway -o yaml
+kubectl get httproutes -A
+kubectl -n ghost describe httproute ghost
+curl -I --resolve harish2k01.in:443:10.10.10.252 https://harish2k01.in/
+```
+
+Use the hostname and HTTPRoute listed in the [network reference](Live-network-reference)
+for the affected service; the Ghost command is the concrete example. The Gateway
+should be Accepted/Programmed, and its route should have Accepted=True and
+ResolvedRefs=True for the intended parent/listener. A 404 at Traefik usually
+means no matching host/path/listener; a 404 returned by the backend means the
+request already crossed the gateway. Compare backend logs before changing routes.
+
+## TLS fails before an HTTP response
+
+```sh
+kubectl -n traefik get certificate wildcard-k8s
+kubectl -n traefik describe certificate wildcard-k8s
+kubectl get clusterissuer letsencrypt-cloudflare
+kubectl -n traefik get service traefik -o wide
+```
+
+Check the client's SNI name against certificate SANs, then certificate Ready and
+expiry, then the Gateway's certificate reference. Use the exact LAN-resolved
+hostname test to separate origin TLS from Cloudflare edge TLS. Do not use an
+insecure curl flag as evidence that certificate validation works.
+
+## A route returns 502/503
+
+Read the affected HTTPRoute's backend Service/port, then follow that namespace:
+
+```sh
+kubectl -n ghost get services,pods -o wide
+kubectl -n ghost get endpointslices -l kubernetes.io/service-name=ghost
+kubectl -n traefik logs deployment/traefik --since=10m --tail=100
+```
+
+An empty endpoint set points to backend readiness or a selector mismatch. A
+resolved endpoint with connection errors points to the target port, protocol,
+or backend process. Traefik's own ready pod does not establish backend health.
+For public-only failures, check which tunnel origin the hostname selects: the
+apex/wildcard `.xyz` rules point to `.200`, not directly to this gateway.
+
+## Configuration and recovery
+
+Routing is stateless configuration; certificate issuance state and referenced TLS
+Secrets have their own controllers. Correct the owning [Traefik values](https://github.com/harish2k01/homelab-ops/blob/main/charts/traefik/values.yaml),
+[Gateway manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/traefik),
+or application's HTTPRoute in Git. Preserve the shared MetalLB address/ports and
+check certificate references before replacing the gateway.
+
+Continue with [Networking and access](Networking-and-access),
+[cert-manager](Application-cert-manager), or [MetalLB](Application-metallb).

@@ -1,80 +1,33 @@
-# pve-exporter
+# 📈 Proxmox metrics exporter
 
-Prometheus exporter for Proxmox, with credentials supplied through a referenced Secret.
+`pve-exporter` runs in **`monitoring`**, querying the Proxmox API at **10.10.10.100** and exposing metrics through Service **`pve-exporter:9221`**. There is no user-facing dashboard or persistent exporter volume.
 
-**Use:** In use.  
-**Namespace:** `monitoring`. **Argo CD project:** `default`.
+## Scrape path and authentication
 
-Application definition: [argocd-apps/pve-exporter.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/pve-exporter.yaml).
+Prometheus → ServiceMonitor-generated exporter `/pve` request with target → Proxmox API. The ServiceMonitor supplies the configured target, runs every 15 seconds, and carries `release: kube-prometheus-stack`. Configuration comes from Secret `pve-exporter`, key `pve.yaml`; token permissions belong to the Proxmox account and that Secret.
 
-## Scrape and credential path
+A running exporter proves its process is up, while target reachability/authentication determines whether useful Proxmox metrics are returned. Historical metrics live in Prometheus, not this exporter.
 
-The chart configures a Prometheus exporter for Proxmox. Its Proxmox target and
-credential references are configured separately from its Kubernetes Service and
-ServiceMonitor. Credentials and host-identifying addresses are omitted here.
-Prometheus scrape success, successful Proxmox API authentication, and the presence
-of the desired host/VM series are separate verification points.
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=pve-exporter` | `0.1.0` | `pve-exporter` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `pve-exporter` |
-| 3 | https://github.com/harish2k01/homelab-ops | `path=manifests/pve-exporter` | `main` | `pve-exporter` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/pve-exporter/values.yaml
-
-[charts/pve-exporter/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/pve-exporter/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `image.repository` | `prompve/prometheus-pve-exporter` |
-| `image.tag` | `3.8.2` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `proxmox.config.existingSecret` | `pve-exporter` |
-| `service.type` | `ClusterIP` |
-| `service.port` | `9221` |
-| `service.targetPort` | `9221` |
-| `serviceMonitor.enabled` | `True` |
-| `serviceMonitor.interval` | `15s` |
-| `serviceMonitor.labels.release` | `kube-prometheus-stack` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| SealedSecret | `pve-exporter` | Encrypted credential delivery; payload omitted. | [manifests/pve-exporter/pve-exporter-secret.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/pve-exporter/pve-exporter-secret.yaml) |
-
-## Operations
+## Proxmox dashboard has no data
 
 ```sh
-argocd app get pve-exporter
-argocd app diff pve-exporter
-kubectl -n monitoring get pods,services,pvc
+kubectl -n monitoring get deployment pve-exporter
+kubectl -n monitoring logs deployment/pve-exporter --tail=100
+kubectl -n monitoring get servicemonitor | grep pve
+kubectl -n monitoring get endpointslice -l kubernetes.io/service-name=pve-exporter
+kubectl -n monitoring port-forward service/pve-exporter 9221:9221
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Open `http://127.0.0.1:9221/pve?target=10.10.10.100`. This requests an actual Proxmox scrape; `/metrics` alone may show only process/exporter metrics. Timeouts suggest API reachability, while authentication/permission errors suggest the account/configuration. Repair that path before editing dashboard panels.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+If direct metrics work, inspect Prometheus's scrape error and ServiceMonitor selectors. A missing target is discovery configuration; a discovered target with failures is a scrape problem. Check `up` and a known `pve_` series to distinguish these cases. A zero/absent metric is not automatically a powered-off host.
+
+## Recovery
+
+Redeploy the exporter from Git and restore the referenced Secret if required. No exporter data volume needs restoration. Avoid resetting the Proxmox host or rotating its token solely because a dashboard is empty. [Observability](Observability) explains the scrape path, and [Prometheus](Application-kube-prometheus-stack) owns historical metrics storage.
+
+## Configuration sources
+
+- [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/pve-exporter.yaml).
+- [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/pve-exporter/values.yaml).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/pve-exporter).

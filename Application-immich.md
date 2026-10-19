@@ -1,150 +1,75 @@
-# immich
+# 📷 Immich photo library
 
-Photo and video library with a Valkey dependency, machine-learning service, NFS library claims, and an operator-managed PostgreSQL cluster.
+Immich is the photo/video application at **https://immich.k8s.harish2k01.xyz**, in namespace `immich`. Web requests, background jobs, photo bytes, and database records take different paths. A page that opens does not establish that uploads or search work.
 
-**Use:** In use.  
-**Namespace:** `immich`. **Argo CD project:** `default`.
+## How requests become assets and jobs
 
-Application definition: [argocd-apps/immich.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/immich.yaml).
-
-## Component and data flow
-
-The supplied values deploy the Immich server, its machine-learning component, and
-Valkey. Server configuration points to the Valkey service and the machine-learning
-service. The main photo library uses `immich-library-pvc`; a second declared NFS
-claim exposes an external library. Those claims are supplied by supporting
-manifests rather than assumed to be automatically created by the upstream chart.
-
-`manifests/immich/pgsql-cloudnative.yaml` declares the `immich-database`
-CloudNativePG Cluster, with a separate sealed bootstrap credential. The database
-operator and the application's database are different Applications/resources:
-installing the operator provides the API and controller; the Cluster object
-creates and manages this database. The HTTPRoute sends traffic through Traefik,
-and the chart enables monitoring hooks for the Prometheus operator.
-
-Photo bytes, PostgreSQL state, machine-learning cache, and Valkey state serve
-different purposes. Their storage and backup requirements follow those roles;
-the NFS library's availability does not establish PostgreSQL health.
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | oci://ghcr.io/immich-app/immich-charts/immich | `path=.` | `0.13.1` | `immich` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `immich` |
-| 3 | https://github.com/harish2k01/homelab-ops | `path=manifests/immich` | `main` | `immich` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: `CreateNamespace=true`.
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/immich/values.yaml
-
-[charts/immich/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/immich/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `defaultPodOptions.securityContext.runAsUser` | `1000` |
-| `defaultPodOptions.securityContext.runAsGroup` | `1000` |
-| `defaultPodOptions.securityContext.fsGroup` | `1000` |
-| `defaultPodOptions.securityContext.fsGroupChangePolicy` | `OnRootMismatch` |
-| `controllers.main.containers.main.image.tag` | `v3.0.0` |
-| `controllers.main.containers.main.env.TZ` | `Asia/Kolkata` |
-| `controllers.main.containers.main.env.REDIS_HOSTNAME` | `{{ printf "%s-valkey" .Release.Name }}` |
-| `controllers.main.containers.main.env.IMMICH_MACHINE_LEARNING_URL` | `{{ printf "http://%s-machine-learning:3003" .Release.Name }}` |
-| `immich.metrics.enabled` | `True` |
-| `immich.persistence.library.existingClaim` | `immich-library-pvc` |
-| `valkey.enabled` | `True` |
-| `valkey.controllers.main.containers.main.image.repository` | `docker.io/valkey/valkey` |
-| `valkey.controllers.main.containers.main.image.tag` | `9.1-alpine@sha256:a35428eba9043cc0b79dbe54100f0c92784f2de00ad09b01182bfb1c5c83d1bd` |
-| `valkey.controllers.main.containers.main.image.pullPolicy` | `IfNotPresent` |
-| `valkey.persistence.data.enabled` | `True` |
-| `valkey.persistence.data.size` | `512Mi` |
-| `valkey.persistence.data.type` | `persistentVolumeClaim` |
-| `valkey.persistence.data.accessMode` | `ReadWriteOnce` |
-| `valkey.persistence.data.storageClass` | `longhorn` |
-| `server.enabled` | `True` |
-| `server.controllers.main.containers.main.image.repository` | `ghcr.io/immich-app/immich-server` |
-| `server.controllers.main.containers.main.image.pullPolicy` | `IfNotPresent` |
-| `server.controllers.main.containers.main.env.DB_PORT` | `5432` |
-| `server.controllers.main.containers.main.env.DB_HOSTNAME` | `immich-database-rw.immich.svc.cluster.local` |
-| `server.controllers.main.containers.main.env.DB_USERNAME.valueFrom.secretKeyRef.name` | `immich-db-secret` |
-| `server.controllers.main.containers.main.env.DB_USERNAME.valueFrom.secretKeyRef.key` | `username` |
-| `server.controllers.main.containers.main.env.DB_PASSWORD.valueFrom.secretKeyRef.name` | `immich-db-secret` |
-| `server.controllers.main.containers.main.env.DB_PASSWORD.valueFrom.secretKeyRef.key` | `password` |
-| `server.controllers.main.containers.main.env.DB_DATABASE_NAME` | `immich` |
-| `server.persistence.external-library.enabled` | `True` |
-| `server.persistence.external-library.existingClaim` | `immich-external-library-pvc` |
-| `server.persistence.external-library.globalMounts[0].path` | `/external-library` |
-| `server.persistence.external-library.globalMounts[0].readOnly` | `True` |
-| `server.ingress.main.enabled` | `False` |
-| `server.ingress.main.annotations.nginx.ingress.kubernetes.io/proxy-body-size` | `0` |
-| `server.ingress.main.hosts[0].host` | `immich.local` |
-| `server.ingress.main.hosts[0].paths[0].path` | `/` |
-| `server.ingress.main.hosts[0].paths[0].service.identifier` | `main` |
-| `machine-learning.enabled` | `True` |
-| `machine-learning.controllers.main.containers.main.image.repository` | `ghcr.io/immich-app/immich-machine-learning` |
-| `machine-learning.controllers.main.containers.main.image.pullPolicy` | `IfNotPresent` |
-| `machine-learning.controllers.main.containers.main.env.TRANSFORMERS_CACHE` | `/cache` |
-| `machine-learning.controllers.main.containers.main.env.HF_XET_CACHE` | `/cache/huggingface-xet` |
-| `machine-learning.controllers.main.containers.main.env.MPLCONFIGDIR` | `/cache/matplotlib-config` |
-| `machine-learning.persistence.cache.enabled` | `True` |
-| `machine-learning.persistence.cache.size` | `5Gi` |
-| `machine-learning.persistence.cache.type` | `persistentVolumeClaim` |
-| `machine-learning.persistence.cache.accessMode` | `ReadWriteOnce` |
-| `machine-learning.persistence.cache.storageClass` | `longhorn` |
-
-</details>
-
-## Disabled or unspecified features
-
-The following feature switches are explicitly false in the supplied values:
-
-<details><summary>Disabled feature switches</summary>
-
-- `server.ingress.main.enabled`
-
-</details>
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `server.ingress.main.tls`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| SealedSecret | `immich-db-secret` | Encrypted credential delivery; payload omitted. | [manifests/immich/immich-db-secret.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/immich/immich-db-secret.yaml) |
-| HTTPRoute | `immich` | Gateway: traefik/traefik-gateway; Backends: immich-server:2283; Hosts: immich.k8s.harish2k01.xyz | [manifests/immich/immich-traefik-route.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/immich/immich-traefik-route.yaml) |
-| PersistentVolume | `immich-library-pv` | storageClassName: ; accessModes: ['ReadWriteMany']; persistentVolumeReclaimPolicy: Retain; Capacity: {'storage': '1Ti'}; CSI driver: nfs.csi.k8s.io | [manifests/immich/library-pv.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/immich/library-pv.yaml) |
-| PersistentVolumeClaim | `immich-library-pvc` | storageClassName: ; accessModes: ['ReadWriteMany']; Capacity: {'storage': '1Ti'} | [manifests/immich/library-pvc.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/immich/library-pvc.yaml) |
-| PersistentVolume | `immich-external-media-pv` | storageClassName: ; accessModes: ['ReadOnlyMany']; persistentVolumeReclaimPolicy: Retain; Capacity: {'storage': '1Ti'}; CSI driver: nfs.csi.k8s.io | [manifests/immich/media-pv.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/immich/media-pv.yaml) |
-| PersistentVolumeClaim | `immich-external-library-pvc` | storageClassName: ; accessModes: ['ReadOnlyMany']; Capacity: {'storage': '1Ti'} | [manifests/immich/media-pvc.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/immich/media-pvc.yaml) |
-| Cluster | `immich-database` | CloudNativePG PostgreSQL cluster; instances: 1; imageName: ghcr.io/tensorchord/cloudnative-vectorchord:16.9-0.4.3; storage: {'size': '5Gi', 'storageClass': 'longhorn'}; Bootstrap credential reference: immich-db-secret | [manifests/immich/pgsql-cloudnative.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/immich/pgsql-cloudnative.yaml) |
-
-## Operations
-
-```sh
-argocd app get immich
-argocd app diff immich
-kubectl -n immich get pods,services,pvc
+```mermaid
+flowchart LR
+  User --> Route[Traefik / HTTPRoute immich]
+  Route --> Server[immich-server:2283]
+  Server --> DB[immich-database-rw:5432 / CNPG]
+  Server --> Queue[immich-valkey:6379]
+  Server --> ML[immich-machine-learning:3003]
+  Server --> Library[Writable NFS library]
+  Server --> External[Read-only external NFS library]
+  ML --> Cache[Longhorn model cache]
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+CloudNativePG manages Cluster `immich-database`, database `immich`, and 5Gi Longhorn claim `immich-database-1`. Credentials are referenced through `immich-db-secret`. One database instance is declared, so no PostgreSQL replica is available to take over.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+The server mounts its main library at `/data`. Main-library claim `immich-library-pvc` binds static NFS PV `immich-library-pv`: **10.10.10.104:/mnt/Personal/Warehouse/ImmichMetaData**. External-library claim `immich-external-library-pvc` binds `immich-external-media-pv`: **10.10.10.104:/mnt/Personal/Warehouse**, mounted read-only at `/external-library`. Existing files can be indexed without making the external source writable. The server uses UID/GID 1000, which must be allowed by NFS export permissions.
+
+ML uses Longhorn PVC `immich-machine-learning` (5Gi) at `/cache`; downloaded models can refill it. Valkey uses `immich-valkey` (512Mi). Neither replaces original photos or PostgreSQL metadata. Library registrations/users/settings live in the database/UI, not merely in chart values.
+
+## Login fails or requests return server errors
+
+```sh
+kubectl -n immich get deploy immich-server immich-valkey immich-machine-learning
+kubectl -n immich get cluster immich-database
+kubectl -n immich get endpointslice -l kubernetes.io/service-name=immich-database-rw
+kubectl -n immich logs deployment/immich-server --tail=120
+kubectl -n immich logs immich-database-1 -c postgres --tail=100
+```
+
+Expect a healthy primary and ready `-rw` endpoint. No endpoint means inspect CNPG/PVC recovery before changing credentials. Refused connections/timeouts suggest availability/networking; authentication failures suggest a database/Secret mismatch.
+
+```sh
+kubectl -n immich port-forward service/immich-server 2283:2283
+```
+
+Open `http://127.0.0.1:2283`. A working direct server with a failing hostname points to HTTPRoute `immich` and [Networking](Networking-and-access).
+
+## Uploads fail, files disappear, or mounts fail
+
+```sh
+kubectl -n immich get pvc
+kubectl get pv immich-library-pv immich-external-media-pv
+kubectl -n immich describe deployment immich-server
+kubectl -n immich get events --sort-by=.lastTimestamp
+```
+
+`Bound` means claim binding, not NFS availability. `FailedMount` points to the server/export, network, or CSI node path. Permission-denied uploads point to the writable main-library export and UID/GID 1000. Files missing only in the external library require comparing its UI-configured path with `/external-library` and the TrueNAS source files.
+
+Verify the intended export is mounted before scanning/resuming jobs. An empty directory caused by a missing mount is not a new library to initialize. NFS free space must be checked on TrueNAS; static claim capacity is not a live free-space reading.
+
+## Thumbnails, search, or jobs stay queued
+
+```sh
+kubectl -n immich logs deployment/immich-valkey --tail=100
+kubectl -n immich logs deployment/immich-machine-learning --tail=100
+kubectl -n immich get endpointslice -l kubernetes.io/service-name=immich-machine-learning
+kubectl -n immich get pvc immich-machine-learning immich-valkey
+```
+
+Failed Valkey can stall background work while the web page works. ML download/full-cache errors affect inference. Confirm a ready ML endpoint on 3003, inspect Immich's Jobs screen, repair the dependency, and then retry affected jobs. Model cache can be rebuilt; original photos cannot be recovered from it.
+
+## Recovery and backup boundary
+
+Recover PostgreSQL and the main library from compatible restore points. Preserve external-library files independently and restore required Secrets before startup. Validate an original download, upload, asset counts, and a background job. A CNPG definition alone does not establish scheduled database backups. [Live storage reference](Live-storage-reference) records coverage; [Storage](Storage-and-databases) explains NFS/Longhorn failures. Replication is not a verified restore.
+
+## Configuration sources
+
+- [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/immich.yaml).
+- [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/immich/values.yaml).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/immich).

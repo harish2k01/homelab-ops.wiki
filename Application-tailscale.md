@@ -1,87 +1,31 @@
-# tailscale
+# 🔗 Tailscale subnet routers
 
-Private-network connectivity endpoint with a Secret-supplied authentication key and persistent state.
+Two StatefulSet pods, **tailscale/tailscale-0** and **tailscale-1**, advertise **10.10.10.0/24** to the tailnet. These are subnet-router pods, **not the Tailscale Kubernetes operator**. Exit-node mode is disabled; clients should not route all Internet traffic through this cluster.
 
-**Use:** In use.  
-**Namespace:** `tailscale`. **Argo CD project:** `default`.
+Each router persists state on a **128 MiB Longhorn** volume. `authOnce: true` avoids fresh authentication on every restart, `acceptDns: false` preserves the pod's cluster DNS, and firewall mode is automatic. Authentication uses Secret **tailscale-auth-secret**, key **TS_AUTHKEY**.
 
-Application definition: [argocd-apps/tailscale.yaml](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/tailscale.yaml).
-
-## Sources and rendering
-
-| Position | Repository | Chart/path/ref | Revision | Release |
-|---|---|---|---|---|
-| 1 | https://harish2k01.github.io/helm-charts | `chart=tailscale` | `0.1.1` | `tailscale` |
-| 2 | https://github.com/harish2k01/homelab-ops | `ref=values` | `main` | `tailscale` |
-| 3 | https://github.com/harish2k01/homelab-ops | `path=manifests/tailscale` | `main` | `tailscale` |
-
-The repository values and supporting sources are combined by Argo CD. A values-only ref does not deploy resources by itself. Source order remains significant for multi-source Applications.
-
-## Synchronization
-
-- Automated sync: **configured**.
-- Pruning: **true**; self-healing: **true**.
-- Sync options: none explicitly declared.
-
-Ignored-difference rules are declared for:
-- apps/StatefulSet tailscale; paths: /spec/template/spec/containers/0/env/4/value
-
-## Configuration in this repository
-
-These are values supplied by the repository, not a claim that every value differs from the upstream default. Unspecified settings inherit the pinned chart defaults. Credential material and identifying infrastructure values are omitted.
-
-### charts/tailscale/values.yaml
-
-[charts/tailscale/values.yaml](https://github.com/harish2k01/homelab-ops/blob/main/charts/tailscale/values.yaml)
-
-<details>
-<summary>Runtime, service, persistence, scheduling, and integration settings</summary>
-
-| Setting | Declared value |
-|---|---|
-| `replicaCount` | `2` |
-| `image.repository` | `tailscale/tailscale` |
-| `image.tag` | `v1.96.5` |
-| `image.pullPolicy` | `IfNotPresent` |
-| `authKey.existingSecret` | `tailscale-auth-secret` |
-| `persistence.enabled` | `True` |
-| `persistence.size` | `128Mi` |
-| `persistence.storageClassName` | `longhorn` |
-| `service.enabled` | `True` |
-| `service.type` | `ClusterIP` |
-| `service.port` | `9002` |
-| `service.targetPort` | `9002` |
-| `service.portName` | `http` |
-
-</details>
-
-## Disabled or unspecified features
-
-No explicit false `.enabled` switches were found in the supplied values. This does not establish the state of settings absent from those values.
-
-<details><summary>Relevant fields with no repository override</summary>
-
-- `resources`
-
-</details>
-
-An empty field is an unspecified override, not proof that the upstream feature is disabled.
-
-## Supporting resources and integrations
-
-| Kind | Name | Function | Source |
-|---|---|---|---|
-| Namespace | `tailscale` | Additional Kubernetes configuration supplied alongside the chart. | [manifests/tailscale/namespace.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/tailscale/namespace.yaml) |
-| SealedSecret | `tailscale-auth-secret` | Encrypted credential delivery; payload omitted. | [manifests/tailscale/tailscale-auth-secret.yaml](https://github.com/harish2k01/homelab-ops/blob/main/manifests/tailscale/tailscale-auth-secret.yaml) |
-
-## Operations
+## When remote clients cannot reach internal services
 
 ```sh
-argocd app get tailscale
-argocd app diff tailscale
-kubectl -n tailscale get pods,services,pvc
+kubectl -n tailscale get statefulset tailscale
+kubectl -n tailscale get pods -o wide
+kubectl -n tailscale get pvc
+kubectl -n tailscale logs tailscale-0 --tail=100
+kubectl -n tailscale logs tailscale-1 --tail=100
+kubectl -n tailscale exec tailscale-0 -- tailscale status
 ```
 
-Argo CD sync status describes configuration convergence; Kubernetes health and application behavior provide separate signals. Resource names, service ports, persistence, and enabled monitoring hooks are shown above. External application state—such as UI-created users, indexer accounts, monitors, and peer relationships—is not defined by chart installation alone.
+Distinguish router connectivity from route approval and client route acceptance in Tailscale. If the tailnet connects but `10.10.10.252` is unreachable, inspect subnet-route policy and LAN forwarding. If IP connectivity works but `*.k8s.harish2k01.xyz` does not resolve, investigate the remote client's DNS configuration, not Traefik first.
 
-Related references: [Architecture](Architecture), [Networking](Networking-and-access), [Storage](Storage-and-databases), [Monitoring](Observability), [Secrets](Secrets-and-identity), and [Troubleshooting](Troubleshooting).
+## When the second router remains Pending
+
+The topology spread rule balances matching pods across eligible **topology.kubernetes.io/zone** domains with `maxSkew: 1` and `DoNotSchedule`. It does not set `minDomains`, so one eligible zone can still host both replicas. Check zone labels, node eligibility, and the actual FailedScheduling event rather than assuming two separate zones are mandatory.
+
+```sh
+kubectl get nodes -L topology.kubernetes.io/zone
+kubectl -n tailscale describe pod tailscale-1
+```
+
+Firewall table errors require checking the nftables/legacy selection and node network support. Before changing persisted state or rotating auth, confirm the failure is actually authentication; deleting a router claim can discard device identity and require reapproval.
+
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/tailscale/values.yaml), [supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/tailscale).
