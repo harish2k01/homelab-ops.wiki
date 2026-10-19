@@ -29,7 +29,10 @@ creates a temporary Application in the live cluster. Conflicting merges fail.
 The preview update in PR #266 shows one question in the comment: **what would
 change in the live cluster after syncing this PR?** Its summary lists resources
 added, removed, and modified per Application. Each Application expands to one
-compact field-level `dyff`; additions and removals use resource identities.
+compact field-level `dyff` for modifications. Added and removed resources show
+their rendered YAML fields with `+` or `-` prefixes, including workload, storage,
+service, and route configuration. Secret values and runtime metadata are omitted.
+This expanded addition/removal display takes effect when [PR #281](https://github.com/harish2k01/homelab-ops/pull/281) is merged.
 No-change results are explicit. There are no visible commit IDs, separate base
 comparison, or empty Application-configuration sections.
 
