@@ -32,7 +32,7 @@ the apex/`*.harish2k01.xyz` rules target `.200`, while the `.in` website and Uma
 rules target `.252`. Do not assume the public proxy is the Kubernetes gateway.
 
 ```mermaid
-flowchart LR
+flowchart TD
     LAN[LAN / private client] --> DNS[Internal DNS]
     DNS --> GW[Traefik 10.10.10.252]
     Internet[Public client] --> CF[Cloudflare edge and access policy]
