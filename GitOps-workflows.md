@@ -214,3 +214,51 @@ remains a failure if live inventory and CRD definitions cannot establish it.
 Branch protection can require `preview` and the validation jobs, with an up-to-date
 base branch at merge time. Cluster-backed preview credentials are restricted to
 repository-owned branches; fork validation runs on GitHub-hosted runners.
+
+## 🛠️ Troubleshoot preview failures
+
+### Connection drops or the API becomes unavailable
+
+Check the Argo API server before retrying the PR. An out-of-memory restart closes
+active comparison requests and can look like a network timeout. The API process
+loads OpenAPI schemas and managed resources for native comparisons; idle memory
+usage is not a useful peak-memory estimate. The configured server request is
+256 MiB and its limit is 1 GiB.
+
+```sh
+kubectl -n argocd get pods -l app.kubernetes.io/name=argocd-server
+kubectl -n argocd get pod -l app.kubernetes.io/name=argocd-server -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].lastState}{"\n"}{end}'
+kubectl -n argocd top pod -l app.kubernetes.io/name=argocd-server
+```
+
+If the last termination reason is `OOMKilled`, check that the server's resource
+change has actually synced. Avoid repeatedly rerunning previews while the same
+memory cap is still killing the process.
+
+### Kubernetes rejects an RBAC resource during native comparison
+
+The native dry-run uses the **Argo API server's Kubernetes identity**. Normal
+synchronization uses the Application controller's identity. A controller capable
+of deploying a ClusterRole does not prove that the API server can dry-run it.
+Kubernetes applies its anti-escalation checks to dry-run operations too.
+
+```sh
+kubectl auth can-i escalate clusterroles --as=system:serviceaccount:argocd:argocd-server
+kubectl auth can-i bind clusterroles --as=system:serviceaccount:argocd:argocd-server
+kubectl auth can-i escalate roles --as=system:serviceaccount:argocd:argocd-server
+kubectl auth can-i bind roles --as=system:serviceaccount:argocd:argocd-server
+```
+
+[PR #285](https://github.com/harish2k01/homelab-ops/pull/285) adds the dedicated
+`argocd-server-native-diff-rbac` role and binding through `manifests/argocd`.
+These checks should return `yes` after it is reconciled. This grants real
+`bind` and `escalate` capabilities on Roles and ClusterRoles to `argocd-server`;
+Kubernetes cannot restrict those verbs to dry-run requests. Together with that
+server's existing patch permissions, this is powerful control-plane access.
+It does not change the read-only preview account or the deployment approval gate.
+
+For a generic `gRPC status 2` from an older preview script, inspect the API server's
+finished-call errors for the underlying Kubernetes denial. Newer scripts classify
+RBAC denials without publishing raw error text that might contain resource values.
+After correcting and reconciling permissions, rerun the affected PR preview; a
+passing preview of the fix PR alone does not validate the originally failing chart.
