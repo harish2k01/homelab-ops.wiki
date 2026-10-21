@@ -69,11 +69,12 @@ flowchart TD
     OP --> Runtime[Database pods, TLS Secrets and managed resources]
 ```
 
-The current delivery workflow previews complete base/proposed definitions and
-reports resource differences. Main pushes enter cumulative reconciliation.
-GitHub's `olympus` environment still controls deploy authorization; PR #266 adds
-no-op planning before that gate. See [GitOps workflows](GitOps-workflows) for the
-exact trigger, cursor, failure, and approval behavior.
+GitHub Actions renders proposed configuration and publishes resource differences
+for review. It does not write to the cluster. Existing Applications follow their
+sources through Argo CD's independent automated-sync settings. Application YAML
+must itself be managed by a parent/ApplicationSet or registered by an operator:
+adding or deleting a Git file alone does not create or delete the live Application.
+See [PR previews and Argo CD delivery](GitOps-workflows) for those lifecycle boundaries.
 
 ## Where application data lives
 

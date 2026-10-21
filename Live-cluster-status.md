@@ -1,4 +1,11 @@
-# Live cluster status
+# 🗃️ Historical cluster audit — 19 October 2026
+
+This page is an archived observation, not the current deployment design. On
+21 October 2026 the main-push `GitOps Reconcile` workflow was disabled; the
+repository is moving to [preview-only GitHub Actions](GitOps-workflows). The
+approval, deployment-account, and pending-PR findings below describe the older
+implementation and are not activation instructions. Refresh Kubernetes state
+with the service runbooks before using a dated status during an incident.
 
 ## 🛰️ Snapshot — 19 October 2026
 
@@ -38,8 +45,9 @@ were present in this cluster**.
 
 An absent Argo CD Application does not establish that the associated service is
 unavailable. It can be managed elsewhere, use another name, or have resources
-remaining in the cluster. Full `reconcile_all` includes these declarations and
-could create currently absent Applications; it should remain an explicit choice.
+remaining in the cluster. Under the current preview-only design, Actions does
+not create any of these Applications; intentional registration belongs to their
+Argo-managed parent/ApplicationSet or an operator.
 
 ## ⚠️ Findings that need follow-up
 
@@ -64,7 +72,7 @@ so scrape success should not be confused with complete log collection or healthy
 application resources. See [Observability](Observability) for checks and next
 investigation steps.
 
-### Reconciliation authorization is still being aligned
+### Retired workflow authorization failure (historical)
 
 The initial new workflow run
 [39219269574](https://github.com/harish2k01/homelab-ops/actions/runs/39219269574)
@@ -78,8 +86,8 @@ no-op does not unnecessarily wait for approval.
 
 The GitHub `olympus` required-reviewer gate remained enabled during this audit.
 Merge, workflow success, environment authorization, Argo CD policy convergence,
-and workload convergence are separate events. Refer to
-[GitOps workflows](GitOps-workflows) for the intended release process and
+and workload convergence are separate events. This workflow is now retired; refer to
+[GitOps workflows](GitOps-workflows) for the current preview-only process and
 [Secrets and identity](Secrets-and-identity) for the observed account boundary.
 
 ### Historical exporter warnings are not a current outage

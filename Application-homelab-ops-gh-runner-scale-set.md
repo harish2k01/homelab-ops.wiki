@@ -71,17 +71,18 @@ unexpected/incomplete asset. Curl timeout/DNS/TLS errors identify the download
 boundary. The repository's pinned installers have retries/time limits and verify
 checksums; keep failures explicit rather than accepting a partial binary.
 
-## Reconciliation asks for approval or fails permission checks
+## Preview cannot read Argo CD
 
-`GitOps Reconcile` uses this runner, but its deploy job also enters the `olympus`
-GitHub environment. A pending environment approval has not started a worker job;
-it is not a runner outage. The environment holds `ARGOCD_DEPLOY_AUTH_TOKEN`.
+The trusted preview runs here using the read-only `gitops-preview` account.
+Check the failed step for an endpoint/authentication error before changing ARC.
+The preview uses repository credentials and does not enter a deployment environment
+or request an application sync. No main-push deployment job should be queued on
+this runner; the former `GitOps Reconcile` workflow was retired.
 
-PR #266 moves a dry-run plan before that environment so an empty Application plan
-can finish without approval. A pending Application change still follows the
-environment's reviewer rule. The failed first reconciliation reported
-`projects, get, default`; that is an Argo account permission, not Kubernetes RBAC
-or GitHub runner registration. See [GitOps workflows](GitOps-workflows).
+For native-comparison RBAC or API-server memory failures, follow
+[GitOps preview troubleshooting](GitOps-workflows). A ready runner cannot repair
+an Argo API permission denial. Preserve the distinction between Argo account
+permissions and the API server's Kubernetes dry-run identity.
 
 ## Change or recover this set
 

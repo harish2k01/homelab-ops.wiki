@@ -27,21 +27,19 @@ Adopting this path later requires both the operator resources and Vault-side pol
 
 ## Identity boundaries
 
-The live Argo CD ConfigMap enables separate API-key accounts
-`gitops-preview` and `gitops-pr-deployer`. The deployer RBAC observed during the
-audit allows Application get/create/update/sync/delete for `default/*`. It did
-not yet grant `projects, get, default`, which caused the first new reconciliation
-run to stop before applying an Application definition. The scoped project-read
-grant is proposed in [PR #266](https://github.com/harish2k01/homelab-ops/pull/266),
-which was still pending during this snapshot; check the deployed ConfigMap
-before assuming a merged policy is already active. Keep preview access read-only
-and preserve the deployment credential's `olympus` environment scope.
+GitHub PR preview uses Argo CD's `gitops-preview` API-key account and repository
+secret `ARGOCD_AUTH_TOKEN`. Its allowed operations read Application inventories,
+managed resources/manifests, and cluster capabilities. Actions does not need
+Application create/update/sync/delete permission. The native dry-run comparison's
+Kubernetes identity is the Argo API server; see [preview RBAC diagnosis](GitOps-workflows)
+when Kubernetes refuses that comparison.
 
-The `olympus` GitHub environment still had its required-reviewer gate during the
-migration. A workflow's intended merge-authorizes-release policy does not remove
-that external setting. Both the environment setting and deployed Argo CD RBAC
-need to match the selected release policy. See [GitOps workflows](GitOps-workflows)
-and [Live cluster status](Live-cluster-status).
+The former main-push deployment workflow was disabled on 21 October 2026 and is
+being removed, together with its declared `gitops-pr-deployer` account/policy.
+Existing unused GitHub secrets are not consumed by preview; their presence is
+not a deployment path. The preview does not use a protected deployment environment
+or ask for approval. Existing Argo CD Applications retain their independent
+source tracking and automated-sync behavior.
 
 The ARC runner controller uses a GitHub App Secret to register repository-scoped runners. Release/version updates also depend on GitHub App authorization in their calling workflow. Kubernetes ServiceAccounts and RBAC authorize controller/API access inside the cluster; they are different identities from a GitHub App installation.
 

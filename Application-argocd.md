@@ -1,6 +1,6 @@
 # 🔄 Argo CD
 
-Argo CD converts repository Application definitions into deployed resources. The application controller compares desired manifests against Kubernetes; `argocd-repo-server` fetches sources and renders charts; `argocd-server` serves the UI/API. Redis is internal supporting state. Applications are defined in `argocd-apps/`, generally with automatic prune and self-heal.
+Argo CD renders and reconciles sources configured on registered Applications. The application controller compares desired manifests against Kubernetes; `argocd-repo-server` fetches sources and renders charts; `argocd-server` serves the UI/API. Redis is internal supporting state. Applications are defined in `argocd-apps/`, generally with automatic prune and self-heal.
 
 The UI is **https://argocd.k8s.harish2k01.xyz**. Traefik terminates TLS at `traefik-gateway/websecure`, then sends HTTP to `argocd/argocd-server:80`; `server.insecure: true` is deliberate for this backend hop. It does not make the browser endpoint HTTP.
 
@@ -29,7 +29,10 @@ For the affected Application, inspect its Conditions and operation result before
 
 ## When the UI works but CI is forbidden
 
-Preview uses `gitops-preview`; reconciliation uses `gitops-pr-deployer`. Confirm account/RBAC configuration and which GitHub secret/environment the run receives. Do not substitute an administrator token just to bypass a denied action.
+Preview uses the read-only `gitops-preview` account through repository secret
+`ARGOCD_AUTH_TOKEN`. Confirm that account and its Application/cluster-read policy.
+GitHub Actions does not apply or sync Applications, and no deployment token is
+required for preview. Do not substitute an administrator token to bypass a denial.
 
 ```sh
 kubectl -n argocd get configmap argocd-rbac-cm -o yaml
@@ -37,6 +40,9 @@ kubectl -n argocd get configmap argocd-cmd-params-cm -o yaml
 kubectl -n argocd describe httproute argocd-server
 ```
 
-An Actions job waiting for a GitHub environment approval has not reached the Argo API. Diagnose that in [GitOps workflows](GitOps-workflows), not by changing cluster RBAC. For UI network failures follow [Networking](Networking-and-access). Recovery should fix source/configuration first; self-heal can reverse manual resource edits.
+A new or modified Application YAML file needs an Argo-managed parent/ApplicationSet
+or operator to register/update the live Application spec. Removing the file does
+not make Actions delete it. Existing registered Applications continue auto-syncing
+where configured. See [GitOps workflows](GitOps-workflows). For UI network failures follow [Networking](Networking-and-access). Recovery should fix source/configuration first; self-heal can reverse manual resource edits.
 
 Sources: [values and account policy](https://github.com/harish2k01/homelab-ops/blob/main/charts/argocd/values.yaml), [routes](https://github.com/harish2k01/homelab-ops/tree/main/manifests/argocd).

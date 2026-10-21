@@ -18,7 +18,7 @@ The most useful directory mapping is:
 | `charts/<app>/templates/` | Templates for charts maintained in this repository |
 | `manifests/<app>/` | Routes, credentials wiring, database resources, static storage, monitoring |
 | `infra/` | Shared Kustomize-managed infrastructure |
-| `.github/workflows/` and `.github/scripts/` | Review, reconciliation, and image-version automation |
+| `.github/workflows/` and `.github/scripts/` | PR preview, validation, and image-version automation |
 
 For an application, read its Application definition before its values. That identifies the upstream chart version and tells you whether the values are supplied via `$values`, a local chart, or another source. Then inspect supplementary manifests and the integration pages linked from its wiki page. Values files often include upstream defaults and commented examples; a commented setting is not an active override.
 
@@ -34,9 +34,11 @@ The repository does not supply the full Talos/host provisioning configuration, N
 
 An Application can change through its chart revision, local values/templates, supplementary manifests, or a shared dependency. Changing an image reference is another desired-state update. Rendering determines the resources; Argo CD reconciles them; Kubernetes and operator controllers make the workloads ready. A green GitHub check or Synced state should be read alongside resource and application health.
 
-[GitOps workflows](GitOps-workflows) documents the current preview and
-reconciliation path, its approval behavior, and the pending no-op planning fix.
-[The older pipeline](Current-GitOps-workflows) is preserved as historical context.
+[GitOps workflows](GitOps-workflows) explains preview-only GitHub checks and Argo
+CD's independent delivery path. Existing Applications can auto-sync source changes;
+new Application files require a parent/ApplicationSet or operator registration.
+Deleting a file does not instruct Actions to delete the live Application. The
+[older pipeline](Current-GitOps-workflows) is retained only as retired history.
 
 ## Read-only orientation
 

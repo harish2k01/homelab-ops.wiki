@@ -11,7 +11,8 @@ kubectl -n argocd get application <application-name>
 kubectl -n argocd describe application <application-name>
 ```
 
-For workflow-specific behavior and structured diff output see [GitOps workflows](GitOps-workflows) and [Current GitOps workflows](Current-GitOps-workflows). Check the exact revision and source versions recorded by the run before comparing its output to current cluster state.
+For workflow-specific behavior and structured diff output see [GitOps workflows](GitOps-workflows). The [older workflows](Current-GitOps-workflows)
+are retired history; they are not current apply/retry procedures. Check the exact revision and source versions recorded by the run before comparing its output to current cluster state.
 
 ## Sync succeeds but Application remains OutOfSync
 

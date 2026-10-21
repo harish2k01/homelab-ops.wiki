@@ -1,9 +1,12 @@
-# GitOps pipeline before PR #265
+# 🗃️ Retired GitOps pipeline before PR #265
 
 This historical page records the delivery implementation at
 [`19749ec`](https://github.com/harish2k01/homelab-ops/tree/19749ec9dc732540962bacc686be0d6e12bdef94),
 the accepted repository configuration when this wiki was assembled on 19 October
-2026. PR #265 has since merged; [GitOps workflows](GitOps-workflows) documents the replacement and its current approval behavior.
+2026. It is an archive, not an operating procedure. Both this apply path and its
+later main-push replacement are retired. The main-push workflow was disabled on
+21 October 2026. [GitOps workflows](GitOps-workflows) documents the current
+preview-only CI and independent Argo CD auto-sync path.
 
 ## Pull-request preview
 
@@ -56,17 +59,14 @@ is `homelab-ops-runner`. It updates the matching values file and local
 The updater validates names, tags, and digests before passing them to yq as data.
 Its Node test workflow runs for changes to updater scripts and workflows.
 
-## Prepared replacement
+## Later history and current design
 
-The [workflow update](GitOps-workflows) uses one planner for preview and
-reconciliation, renders base/proposed/live states separately, fails incomplete
-previews, and reports per-Application outcomes. Main pushes enter serialized,
-cumulative reconciliation; the image updater remains an intentional trusted
-release path. Application deletion decisions and dependencies are explicit.
-
-The `olympus` environment retains its secret scope during migration. Automatic
-merge-authorized execution becomes active when its reviewer gate is removed;
-publishing this wiki alone does not change that setting or deploy a workload.
+PR #265 replaced this implementation with complete rendering and main-push
+reconciliation. That GitHub deployment path was subsequently retired: Actions
+now previews resources without applying, registering, deleting, or syncing an
+Application. Existing Applications continue following their configured sources
+through Argo CD. Read [GitOps workflows](GitOps-workflows) for the current design;
+do not enable an archived approval/deploy workflow to troubleshoot a preview.
 
 ## Source references
 

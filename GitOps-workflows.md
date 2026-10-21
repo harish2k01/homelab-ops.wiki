@@ -1,18 +1,16 @@
-# ⚙️ GitOps workflows
+# ⚙️ PR previews and Argo CD delivery
 
-The delivery overhaul in [PR #265](https://github.com/harish2k01/homelab-ops/pull/265) was merged on 19 October 2026. This page describes that implementation and its current activation state. [Historical pipeline](Current-GitOps-workflows) preserves the behavior before the overhaul.
+GitHub Actions shows the resource changes proposed by a pull request. It does not
+apply manifests, create or delete Applications, request a sync, or wait for
+deployment health. The former `GitOps Reconcile` workflow was disabled on
+21 October 2026; [PR #289](https://github.com/harish2k01/homelab-ops/pull/289)
+removes its workflow, apply implementation, and dedicated deployment account. This page describes the replacement preview-only design.
 
-The live `olympus` environment still requires a reviewer. The first reconciliation
-run failed before applying an Application because `gitops-pr-deployer` lacked
-`projects, get, default`. [PR #266](https://github.com/harish2k01/homelab-ops/pull/266)
-adds that scoped permission and moves planning ahead of the environment gate.
-Until the follow-up is merged, even an empty plan enters the protected deployment
-job. Existing approval rules are not removed by that follow-up.
-
-The preview and reconciliation scripts share an Application planner in
-`.github/scripts/gitops.py`. The planner evaluates both the previous and proposed
-definitions, maps source and values changes to their consumers, and identifies
-Application creation, modification, and removal.
+Existing Argo CD Applications continue following their configured sources and
+automated-sync policies independently of GitHub Actions. Merging a values change
+can therefore reach an existing Application through Argo CD without an Actions
+deploy job. Read the lifecycle table below before adding or removing an
+Application definition.
 
 ## Preview
 
@@ -26,13 +24,12 @@ temporary merge commit to include newer base-branch changes, renders the complet
 base and proposed configurations, and reads the live Argo CD inventory. It never
 creates a temporary Application in the live cluster. Conflicting merges fail.
 
-The preview update in PR #266 shows one question in the comment: **what would
+The preview comment answers one question: **what would
 change in the live cluster after syncing this PR?** Its summary lists resources
 added, removed, and modified per Application. Each Application expands to one
 compact field-level `dyff` for modifications. Added and removed resources show
 their rendered YAML fields with `+` or `-` prefixes, including workload, storage,
 service, and route configuration. Secret values and runtime metadata are omitted.
-This expanded addition/removal display takes effect when [PR #281](https://github.com/harish2k01/homelab-ops/pull/281) is merged.
 No-change results are explicit. There are no visible commit IDs, separate base
 comparison, or empty Application-configuration sections.
 
@@ -48,9 +45,9 @@ flowchart TD
 Existing managed resources use Argo CD's native server-side dry-run comparison,
 so API defaults are not shown as fields that would be removed. The complete
 proposed chart and values are rendered locally first; the comparison does not
-reuse the live chart version. Resource pruning and explicit retention decisions
-are accounted for, so keeping workloads after deleting an Application does not
-appear as deleting those workloads.
+reuse the live chart version. Resource pruning and explicit retention decisions are included in the prediction.
+Removing an Application file is not a cluster deletion request; the lifecycle
+section below explains that boundary.
 
 The comment compares against the cluster as it exists when the preview runs.
 That includes existing drift which syncing the proposed configuration would
@@ -103,62 +100,40 @@ resources visible in Argo CD's inventory; unmanaged cluster objects are outside
 that inventory. Chart randomness can produce changes between renders, particularly
 for generated credentials; secret values remain redacted.
 
-## Reconciliation
+## What happens after merge
 
-`GitOps Reconcile` runs on every `main` push and supports manual dispatch from
-`main`. Deployment jobs use `homelab-ops-runner`; independent result reporting uses
-a GitHub-hosted runner. Merge is the release authorization; there is no separate
-pre-merge deployment command.
+```mermaid
+flowchart TD
+    PR[Pull request] --> Preview[ARC resource preview]
+    Preview --> Comment[Added / removed / modified comment]
+    PR --> Merge[Merge accepted source changes]
+    Merge --> Sources[Git/chart sources tracked by existing Applications]
+    Sources --> Argo[Argo CD auto-sync where configured]
+    Argo --> Kubernetes[Kubernetes and operator controllers]
+    Files[New or removed Application YAML] --> Registration[Parent Application or operator registration]
+    Registration --> Argo
+```
 
-The workflow serializes runs without canceling an active deployment. It resolves
-current `main` and the last successful reconciliation as the comparison range.
-Pending runs may coalesce, but their changes remain in that range. The first push
-run starts at its push's previous revision. Non-deployment pushes are no-ops unless
-they also carry pending changes from an earlier unsuccessful reconciliation.
+There is no GitHub deployment approval step in this design. A no-change preview
+finishes with no resource changes; a changed preview still only publishes review
+output. A disabled legacy run or historical check is not evidence of a currently
+required deployment approval.
 
-Before deployment setup, the resolver saves that baseline in an artifact retained
-for 90 days. Until the first successful reconciliation, retries recover the oldest
-pending baseline so a failed initial run cannot lose earlier changes. If recovery
-data is unavailable, dispatch with a full `initial_base` commit SHA; the workflow
-fails with recovery instructions rather than silently selecting a newer baseline.
+| Change | Actual lifecycle after merge |
+|---|---|
+| Values/templates/manifests tracked by an existing Application | Argo CD detects the source change and follows that Application's sync/prune/self-heal settings. Check its conditions and health. |
+| Existing Application YAML changes chart revision, sources, or destination | Its live Application spec must be updated by an Argo-managed parent/ApplicationSet or an operator. Merely committing YAML does not update the live spec. |
+| New file under `argocd-apps/` | Actions previews it but does not register it. A configured parent/ApplicationSet or an operator must create the Application. |
+| Removed file under `argocd-apps/` | Actions does not delete the live Application or its workloads. Inspect its actual owner, parent pruning, and finalizers before intentional removal. |
 
-Before each write, the script checks that `main` has not advanced. Superseded runs
-fail and leave reconciliation to the next queued run. Application source revisions
-remain declared in Git; tracking `main` means following the accepted branch, not
-deploying an immutable snapshot of an earlier PR.
+The preview compares rendered intent against live state. It predicts resource
+changes; it does not prove the Application is registered or that any lifecycle
+action will execute. In particular, a chart-version change shown in a PR still
+needs the live Application definition to receive that revision through its owner.
 
-Application definitions are applied through Argo CD. Applications already synced
-and healthy need no additional sync request. Others receive a sync request,
-including a rerun after a previous failure. Existing operations finish before a
-new sync is requested; they are never terminated to make room for this workflow.
-Success requires synced and healthy status. Diagnostics distinguish persistent
-drift from unhealthy resources and include failed resources and Argo conditions.
+## Application ordering and removal
 
-Results are saved after each Application. Failures do not stop independent apps;
-dependent apps are marked not attempted. Downloads and reads have bounded retries,
-while ambiguous writes are retried through a fresh workflow run. The workflow has
-an overall execution budget, and exhausted work is reported explicitly.
-
-Full results are retained for 30 days. Merged PRs in the comparison range receive
-the reconciliation report, and direct image-version updates receive workflow
-summaries. A manual `reconcile_all` dispatch is an explicit full reconciliation,
-including currently absent declared Applications; it defaults to false.
-
-### No-op planning follow-up
-
-PR #266 adds an ARC planning job without the deployment environment or cluster
-credentials. It uses the shared planner in dry-run mode. No affected Applications
-means `deploy` is skipped: no environment approval is requested, a no-change
-report is published, and the successful cursor advances only for the checked
-event revision. Invalid plans fail before approval. Affected Applications,
-including pending work from failed runs, still enter `olympus` and follow its
-reviewer protection. A values-file edit can count as affected work even if Argo
-has already auto-synced it; this is Application planning, not a bypass based on
-cached live health.
-
-## Dependencies and removals
-
-`gitops-policy.yaml` defines named Application dependencies and deletion decisions:
+`gitops-policy.yaml` keeps planning dependencies and explicit removal decisions:
 
 ```yaml
 dependencies:
@@ -167,15 +142,18 @@ deletions:
   retired-workload: retain
 ```
 
-Dependencies must be synced and healthy before a dependent Application runs.
-Applications with lower `argocd.argoproj.io/sync-wave` values run first; a failure
-in a lower wave blocks higher waves. Cyclic ordering fails during planning.
+These are **prediction inputs only**. The planner validates ordering and rejects
+cycles or a removed Application without a decision. `retain` models removal of
+the Application while keeping its workloads; `delete` models removal with its
+managed resources. Neither value schedules or authorizes a cluster write.
+Renames are modeled as removal plus creation and can expose ownership conflicts.
 
-Removing an Application without an explicit deletion decision fails the preview.
-`retain` removes the Application without cascading into its workloads; `delete`
-removes the Application and its managed resources. Renames appear as removal and
-creation, with ownership collisions reported. A transfer of existing resources
-between identities may need staged changes.
+Actual ordering and deletion belong to Argo CD's parent/ApplicationSet ownership,
+sync policy, pruning, and finalizers, or to an intentional operator procedure.
+An entry in this policy file does not configure those controls. Before retiring
+an Application, identify its owner and finalizer, decide which data and resources
+to retain, and establish backups and recovery. Check the actual operation's result
+rather than interpreting the preview as proof that removal happened.
 
 ## Credentials and configuration
 
@@ -184,18 +162,13 @@ between identities may need staged changes.
 | Repository secret | `ARGOCD_SERVER` | Argo CD endpoint |
 | Repository secret | `ARGOCD_AUTH_TOKEN` | Read-only preview access |
 | Repository secrets | `FRIDAY_PA_APP_ID`, `FRIDAY_PA_PRIVATE_KEY` | PR comment publication |
-| `olympus` environment secret | `ARGOCD_DEPLOY_AUTH_TOKEN` | Application reconciliation |
-
-The `olympus` environment preserves deployment credential scope. Merge-authorized
-deployment uses that environment without a required-reviewer gate. If an existing
-environment retains reviewers, GitHub still holds its deployment jobs for approval.
 
 The preview account needs Application list/get, live-manifest access, and cluster
-get access for capability discovery. The deployment account needs Application
-get/create/update/sync/delete access for managed Applications and get access to
-their AppProject (currently `default`). The GitHub App needs
-PR comment write access. The image updater uses its caller's GitHub App to commit
-published image identities and remains a trusted release route.
+get access for capability discovery. It does not need Application create, update,
+sync, or delete permissions. The GitHub App needs PR comment write access. The
+version updater uses its caller's GitHub App to commit published image identities;
+that is a source update, not an Actions request to apply or sync the cluster.
+No deployment token or protected deployment environment is used by the preview.
 
 Optional repository variables are `ARGOCD_CORE`, `ARGOCD_GRPC_WEB`,
 `ARGOCD_INSECURE`, and `ARGOCD_PLAINTEXT`. `GITOPS_KUBE_VERSION` and comma-separated
@@ -255,7 +228,8 @@ These checks should return `yes` after it is reconciled. This grants real
 `bind` and `escalate` capabilities on Roles and ClusterRoles to `argocd-server`;
 Kubernetes cannot restrict those verbs to dry-run requests. Together with that
 server's existing patch permissions, this is powerful control-plane access.
-It does not change the read-only preview account or the deployment approval gate.
+It does not give the preview account Application-management permissions. The
+preview-only workflow has no deployment approval gate.
 
 For a generic `gRPC status 2` from an older preview script, inspect the API server's
 finished-call errors for the underlying Kubernetes denial. Newer scripts classify

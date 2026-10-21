@@ -16,7 +16,7 @@ problem unchanged.
 | App loses data after a restart | Was the right claim mounted at the application's actual data path? | [Storage](Storage-and-databases) |
 | Healthy pods but database errors | Is the writable database endpoint ready, and does the application use the matching database/credential reference? | [Database checks](Storage-and-databases) |
 | GitOps is Synced but behavior is wrong | Is the failure outside declarative convergence: UI state, external API, data, or request routing? | The [service guide](Application-guides) |
-| GitHub check waits for approval | Is this environment protection or a missing runner? | [CI and runners](CI-and-runners), [GitOps workflows](GitOps-workflows) |
+| PR preview stays queued or fails | Is the runner available, and can the read-only preview reach Argo CD? | [CI and runners](CI-and-runners), [GitOps workflows](GitOps-workflows) |
 | Prometheus works but logs disappear | Is Alloy collecting, and is Loki accepting writes? | [Observability](Observability) |
 
 ## Capture enough context to follow the failure
