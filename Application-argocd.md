@@ -45,4 +45,26 @@ or operator to register/update the live Application spec. Removing the file does
 not make Actions delete it. Existing registered Applications continue auto-syncing
 where configured. See [GitOps workflows](GitOps-workflows). For UI network failures follow [Networking](Networking-and-access). Recovery should fix source/configuration first; self-heal can reverse manual resource edits.
 
+## When a preview reports blocked resources or an API failure
+
+The API server dry-runs **existing** resources using its Kubernetes identity.
+A deterministic immutable-field, schema, or admission rejection is isolated with
+a bounded number of serial requests; other verified resource changes stay visible.
+Blocked resources are excluded from change counts and keep the check failed.
+Read the named resource and the separately labeled rendered intent before choosing
+any data or workload migration. A rendered addition is not admission-checked.
+
+Transport, authentication, RBAC, and invalid protocol responses are global
+failures, not reasons to retry every object individually. Check `argocd-server`
+readiness, previous termination reason, and logs around the failed request. A
+StatefulSet immutable claim-template error calls for migration planning, while
+`OOMKilled` calls for inspecting API memory; these need different remedies.
+The [preview runbook](GitOps-workflows) preserves the exact RBAC and memory checks.
+Changing an Application's destination/project/comparison policy cannot be safely
+predicted using its old live policy and is reported explicitly.
+
+Actions makes no persistent cluster writes and performs no replacement, PVC
+expansion, registration, sync, or data migration. Argo CD's own configured auto-sync
+continues independently, so inspect current state before any recovery operation.
+
 Sources: [values and account policy](https://github.com/harish2k01/homelab-ops/blob/main/charts/argocd/values.yaml), [routes](https://github.com/harish2k01/homelab-ops/tree/main/manifests/argocd).

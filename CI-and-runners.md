@@ -58,8 +58,30 @@ Application. See [PR previews and Argo CD delivery](GitOps-workflows) for the
 ownership and lifecycle checks.
 
 The legacy main-push `GitOps Reconcile` workflow was disabled on 21 October 2026
-and is being removed. Old approval and deployment-account errors belong to that
+and its deployment source has been removed. Old approval and deployment-account errors belong to that
 retired path; they are not prerequisites for a current preview.
+
+## Preview startup and tool caching
+
+A local affected-Application plan runs before Kubernetes tooling or cluster
+access. A documentation-only change with no affected Applications finishes with
+an explicit no-comparison result; it does not wait for an Argo API check. A real
+configuration change continues to rendering and live comparison.
+
+Argo CD and dyff use pinned Linux amd64 downloads. Cache keys include the tool
+version, runner platform, and trusted installer code; each cached binary/archive
+is checked against its trusted SHA-256 before use. A missing or corrupt entry
+is downloaded again and verified before installation. Cache service failure can
+cost startup time but does not bypass integrity checks. Python dependencies also
+use the setup-python pip cache. These caches hold tools, not tokens or live
+manifest snapshots.
+
+A slow live preview should be investigated separately from download time. It
+reads lightweight ownership inventories across Applications, then full manifests
+only for affected ones; CRD definitions are fetched lazily for missing scope or
+cluster identity. Blocked native comparisons retain verified changes and explicit
+unverified counts. See [preview interpretation](GitOps-workflows) before rerunning
+an API or immutable-field failure.
 
 ## 🔎 Queue and execution troubleshooting
 

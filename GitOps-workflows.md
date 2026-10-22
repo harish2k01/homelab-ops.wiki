@@ -1,3 +1,5 @@
+> Preview optimizations described below are proposed in [PR #291](https://github.com/harish2k01/homelab-ops/pull/291). They become active for new workflow runs after that PR merges.
+
 # ⚙️ PR previews and Argo CD delivery
 
 GitHub Actions shows the resource changes proposed by a pull request. It does not
@@ -19,27 +21,39 @@ Its `preview` job uses `homelab-ops-runner` for repository-owned branches. Forks
 receive a GitHub-hosted check without cluster credentials; a maintainer-owned
 branch is needed for a cluster preview.
 
-The workflow executes trusted scripts from the base revision. It constructs a
-temporary merge commit to include newer base-branch changes, renders the complete
-base and proposed configurations, and reads the live Argo CD inventory. It never
-creates a temporary Application in the live cluster. Conflicting merges fail.
+The workflow resolves the current base revision and verifies that the PR head is current before executing trusted scripts. Publication rechecks both revisions; a moved base produces a stale-preview failure and requires a rerun. It constructs a
+temporary merge commit to include newer base-branch changes, then runs a local
+`--plan-only` preflight. With no affected Applications, the comment says that a
+cluster comparison was not needed: Helm, kubectl, Argo CD, dyff, and cluster API
+access are skipped. Python and source planning still run. Invalid or unmapped
+changes fail planning rather than being called a no-op.
+
+For affected Applications, it renders complete **proposed** configurations and
+compares them with live resources. The previous chart is not downloaded/rendered
+on the normal successful path. That avoids blocking an upgrade because an old
+chart version has disappeared. It never creates a temporary Application in the
+live cluster. Conflicting merges fail.
 
 The preview comment answers one question: **what would
 change in the live cluster after syncing this PR?** Its summary lists resources
-added, removed, and modified per Application. Each Application expands to one
+added, removed, modified, and **Blocked** per Application. Each Application expands to one
 compact field-level `dyff` for modifications. Added and removed resources show
 their rendered YAML fields with `+` or `-` prefixes, including workload, storage,
-service, and route configuration. Secret values and runtime metadata are omitted.
+service, and route configuration. Secret values, SealedSecret payloads, and runtime metadata are omitted. Redacted payload changes still count as changes.
 No-change results are explicit. There are no visible commit IDs, separate base
 comparison, or empty Application-configuration sections.
 
 ```mermaid
 flowchart TD
-    PR[Proposed Application and values] --> Render[Render complete desired resources]
-    Render --> Predict[Argo CD native dry-run prediction]
-    Live[Live Application and managed resources] --> Predict
-    Predict --> Diff[Field differences and lifecycle decisions]
-    Diff --> Comment[Added / removed / modified after sync]
+    PR[Proposed Application and values] --> Plan[Affected-Application preflight]
+    Plan -->|None| Noop[No cluster comparison needed]
+    Plan -->|Affected| Render[Render complete proposed resources]
+    Render --> Predict[Argo CD native dry-run: existing resources]
+    Live[Affected live resources] --> Predict
+    Predict --> Diff[Verified differences and explicit blockers]
+    Render --> New[New resources: rendered additions]
+    New --> Comment[Added / removed / modified / blocked]
+    Diff --> Comment
 ```
 
 Existing managed resources use Argo CD's native server-side dry-run comparison,
@@ -55,10 +69,37 @@ correct. If Argo already applied the same desired state, the preview can report
 no resource changes. It is not a guarantee about admission or controller behavior
 after the observation.
 
-The base render, Application-definition comparison, resolved source versions, and
-full results remain in the **Full diff** artifact for diagnosis. They are not
-repeated in the comment. The comparison covers every affected Application; comment
-size limits affect presentation only. Artifacts are retained for seven days.
+The **Full diff** artifact contains redacted proposed resources, the
+Application-definition comparison, resolved source versions, and full results.
+Previous rendering is optional diagnosis when live prediction is blocked or
+fails; it is not required for a successful live comparison. If that old render
+is unavailable, a notice and proposed fields remain available. The comparison
+covers every affected Application; comment size limits affect presentation only.
+Artifacts are retained for seven days.
+
+### Reading a partial or blocked preview
+
+An immutable StatefulSet/PVC field, invalid resource, or admission-policy rejection
+can block one existing resource while others compare successfully. The native
+adapter isolates deterministic resource failures through serial batch splitting,
+limited to eight extra isolation requests and a 180-second prediction budget.
+Verified changes remain visible. Unverified resources appear in **Blocked** and
+are excluded from the added/removed/modified counts; the check still fails.
+When a budget expires, remaining resources are explicitly unverified rather than
+silently marked unchanged.
+
+A separate **Rendered intent — live prediction unavailable** section can show
+what the old and proposed configuration render differently for a blocked resource.
+It is a diagnostic comparison, not a validated Kubernetes result, and contributes
+nothing to the verified counts. Use it to locate the intended field change before
+planning a migration. A StatefulSet claim-template change may need a separate PVC
+expansion or workload migration; CI performs neither.
+
+Authentication, Kubernetes RBAC, transport, unknown server, and protocol errors
+stop comparison instead of splitting every resource into more requests. Transient
+HTTP/connection failures have bounded transport retries; isolation is not a retry
+strategy for an unhealthy API. This keeps an API outage from becoming a request
+storm.
 
 Render/download/authentication errors, unsupported source options, invalid resource
 objects, duplicate Application identities, unmapped deployment files, ownership
@@ -83,9 +124,12 @@ and deployment-approval instructions are retired when a new preview starts.
 
 Helm's Kubernetes version and API capabilities come from Argo CD cluster
 information unless explicitly configured. Resource scope has no static kind
-whitelist: the renderer gathers live Argo resource identities and live CRD
-definitions, renders all affected Applications, and registers their CRDs before
-normalizing namespaces. A chart can therefore introduce a new cluster-scoped or
+whitelist: all Applications' lightweight resource inventories provide ownership
+and known scopes, while full live manifests are fetched only for affected
+Applications. All proposed renders register their CRDs before namespace
+normalization. Missing kinds trigger API discovery and, if necessary, focused
+live-CRD reads for the relevant API group rather than full downloads from every
+CRD-owning Application. A chart can therefore introduce a new cluster-scoped or
 namespaced custom resource, including a CRD provided by another affected
 Application. Kubernetes API discovery supplies scope for kinds absent from that
 evidence, such as transient hook Jobs. Unknown or conflicting scope fails the
@@ -93,9 +137,15 @@ preview instead of guessing a namespace.
 
 Local rendering cannot certify all future admission/schema or controller effects.
 Native prediction uses the existing Application's destination, project, and
-comparison policy. Changes to those settings fail explicitly rather than using
-the wrong live policy. New resources are shown as additions; they are not created
-to test the preview. Ownership checks cover
+comparison policy. A change to destination, project, ignoreDifferences, or the
+Application's comparison-options annotation cannot be validated under the old
+live policy and fails explicitly. Application settings changes are shown separately
+so they do not disappear when workload manifests happen to match. Existing resources using Force/Replace are explicitly blocked because ordinary dry-run prediction cannot represent their replacement behavior.
+
+New resources are **rendered additions**, not admission-checked predictions.
+This also applies to every resource of a new Application. The preview does not
+create these objects to test them; it cannot certify future schema/admission,
+quota, hook, or controller effects. Ownership checks cover
 resources visible in Argo CD's inventory; unmanaged cluster objects are outside
 that inventory. Chart randomness can produce changes between renders, particularly
 for generated credentials; secret values remain redacted.
@@ -180,7 +230,8 @@ reads API discovery endpoints, not application Secrets or workload contents.
 Local diagnosis can select `GITOPS_DISCOVERY_KUBECONFIG` and
 `GITOPS_KUBE_CONTEXT`; `KUBECONFIG` is also respected. A different API endpoint
 must prove cluster identity by matching a live CRD UID independently read through
-Argo CD. Proposed resource metadata cannot authorize that match.
+Argo CD. That trusted anchor is fetched lazily when needed; proposed resource
+metadata cannot authorize the match.
 `GITOPS_DISCOVERY=false` disables this optional discovery; a missing scope then
 remains a failure if live inventory and CRD definitions cannot establish it.
 
@@ -189,6 +240,20 @@ base branch at merge time. Cluster-backed preview credentials are restricted to
 repository-owned branches; fork validation runs on GitHub-hosted runners.
 
 ## 🛠️ Troubleshoot preview failures
+
+### A StatefulSet/PVC change is blocked
+
+Read the named resource and error category, then inspect its separate rendered
+intent. A claim-template resize can be rejected as an immutable StatefulSet spec
+change even when the StorageClass supports PVC expansion. Verify the actual PVC,
+StorageClass expansion setting, database/application backup, and workload owner
+before choosing a migration. Do not delete a claim or recreate a StatefulSet
+merely to make the preview green. The check reports this limitation and executes
+no expansion, replacement, or data migration.
+
+A generic old `gRPC status 2` is not enough to diagnose the cause. Current output
+separates immutable-field/schema/admission blockers from API/RBAC failures without
+publishing raw error text that could contain resource values.
 
 ### Connection drops or the API becomes unavailable
 
