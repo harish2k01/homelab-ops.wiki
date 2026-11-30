@@ -23,4 +23,4 @@ Inspect the workload's UID/GID, server export permissions, and actual directory 
 
 Restoring the server/export or permission mapping is safer than replacing the PV. Before any manual unmount or volume rebind, identify all RWX consumers and stop their writes through an approved recovery plan. The PV's Retain policy preserves a binding target; it does not back up the NAS.
 
-Sources: [driver values](https://github.com/harish2k01/homelab-ops/blob/main/charts/csi-driver-nfs/values.yaml), [media PV](https://github.com/harish2k01/homelab-ops/blob/main/infra/media/media-vault-pv.yaml).
+Sources: [driver values](https://github.com/harish2k01/homelab-ops/blob/main/charts/csi-driver-nfs/values.yaml), [media PV](https://github.com/harish2k01/homelab-ops/blob/main/charts/media/media-vault-pv.yaml).

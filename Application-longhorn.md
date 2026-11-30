@@ -30,4 +30,4 @@ Degraded often means fewer healthy replicas than requested; inspect the responsi
 
 Before salvage, forced detach, replica removal, or claim replacement, identify the authoritative volume and establish whether another writer is alive. Those actions can cause corruption and need a deliberate recovery plan. Fix eligible storage capacity/connectivity first; allow normal rebuild where possible.
 
-Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/longhorn/values.yaml), [manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/longhorn), [Live storage reference](Live-storage-reference).
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/longhorn/values.yaml), [manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/longhorn), [Live storage reference](Live-storage-reference).

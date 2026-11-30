@@ -28,4 +28,4 @@ Check speakers, L2 advertisement eligibility, client VLAN/subnet path, and backe
 
 Before expanding the pool, reserve addresses outside DHCP and verify LAN ownership. Keep the address/source changes in Git to avoid duplicate IPs or self-heal reverting a temporary edit.
 
-Sources: [pool/advertisement manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/metallb), [network map](Live-network-reference).
+Sources: [pool/advertisement manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/metallb), [network map](Live-network-reference).

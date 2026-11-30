@@ -25,4 +25,4 @@ For an operator with kubectl access, reproduce the denied read using that user's
 
 Recover access by correcting the intended identity/binding in Git. Avoid creating a long-lived administrator token merely to regain a dashboard; kubectl remains the direct diagnostic path while the UI is repaired.
 
-Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/headlamp/values.yaml), [route](https://github.com/harish2k01/homelab-ops/tree/main/manifests/headlamp).
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/headlamp/values.yaml), [route](https://github.com/harish2k01/homelab-ops/tree/main/charts/headlamp).

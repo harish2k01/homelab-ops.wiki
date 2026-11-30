@@ -1,6 +1,6 @@
 # 🎬 Radarr — movie selection and import
 
-Radarr manages the ordinary movie library: it searches through configured indexers, sends selected releases to qBittorrent, then imports completed files from the shared filesystem. This instance has a separate configuration database from `radarr4k`. Check the instance selected by Seerr before investigating a missing request.
+Radarr manages the ordinary movie library: it searches through configured indexers, sends selected releases to qBittorrent, then imports completed files from the shared filesystem. This instance has its own databases, separate from `radarr4k`. Check the instance selected by Seerr before investigating a missing request.
 
 ## Connection and storage reference
 
@@ -9,13 +9,14 @@ Radarr manages the ordinary movie library: it searches through configured indexe
 | Namespace / workload | `media` / Deployment `radarr` |
 | Internal endpoint | `http://radarr.media.svc.cluster.local:7878` |
 | Browser access | `https://radarr.k8s.harish2k01.xyz` |
-| Configuration | `radarr` Longhorn claim, 512Mi, mounted at `/config` |
+| Configuration | `radarr` Longhorn claim, 512Mi, mounted at `/config`: settings file, logs and the app's own backups |
+| Database | `radarr-main` and `radarr-log` on the shared [media-postgres](Application-media) cluster, role and Secret `media-postgres-radarr` |
 | Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
 | File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
 ## How this deployment is arranged
 
-The main movie instance has its own 512Mi Longhorn database. Set its root folders to the intended ordinary-quality movie directories under `/vault/Movies`; keep those selections separate from Radarr4k. Prowlarr application synchronization supplies indexers only when connected in the UI, and qBittorrent must be added as a download client with its appropriate category. The chart supplies access to the files without choosing those folders or profiles.
+The main movie instance has its own PostgreSQL databases. Set its root folders to the intended ordinary-quality movie directories under `/vault/Movies`; keep those selections separate from Radarr4k. Prowlarr application synchronization supplies indexers only when connected in the UI, and qBittorrent must be added as a download client with its appropriate category. The chart supplies access to the files without choosing those folders or profiles.
 
 ## A request never appears or a search finds nothing
 
@@ -47,6 +48,6 @@ kubectl -n media get pvc radarr media-vault-pvc
 kubectl -n media describe pod -l app.kubernetes.io/instance=radarr
 ```
 
-Expect a ready endpoint on port 7878 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `radarr` concerns its Longhorn configuration database; a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
+Expect a ready endpoint on port 7878 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `radarr` concerns its Longhorn settings claim (the library data is in PostgreSQL); a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
 
 Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/radarr.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/radarr/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

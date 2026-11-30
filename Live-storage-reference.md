@@ -1,5 +1,11 @@
 # 🗄️ Live storage reference
 
+> **Changed since this snapshot (checked 1 December 2026):**
+> - Nodes run Talos v1.14.7 and Kubernetes v1.37.3.
+> - Argo CD has 66 Applications: the root `argocd-apps` plus 65 children, all Synced and Healthy. Merging to `main` deploys; see [GitOps workflows](GitOps-workflows).
+> - 45 Bound PVCs (41 Longhorn). The released former Vault volume and `railwatch-postgres-backups` no longer exist, and the RailWatch dump CronJob is disabled.
+> - Databases: five CNPG Clusters (Firefly III, Immich, media, SonarQube, Umami), none with backups. Longhorn still has no backup target. Current detail is in [Storage and databases](Storage-and-databases).
+
 Snapshot: **19 October 2026 (IST)**, read-only queries against Kubernetes context `admin@olympus`. Kubernetes API objects and controller status describe this snapshot; they do not prove file contents, usable backups, or a completed restore test. Repository Applications are treated as the operating configuration, with HashiCorp Vault and External Secrets Operator identified as exceptions by the operator.
 
 Infrastructure addresses, paths, claim names, and volume handles are included for debugging. Credential values, private keys, Secret data, and password-bearing connection URLs are excluded. No Secret objects were read for this audit.
@@ -138,4 +144,4 @@ kubectl --context admin@olympus get clusters.postgresql.cnpg.io,backups.postgres
 kubectl --context admin@olympus -n railwatch get cronjob railwatch-postgres-backup
 ```
 
-For current topology and reasoning, see [Storage and databases](Storage-and-databases), [Physical SSD monitoring](Physical-SSD-monitoring), and the per-application pages. Source configuration: [Longhorn](https://github.com/harish2k01/homelab-ops/blob/main/charts/longhorn/values.yaml), [NFS CSI](https://github.com/harish2k01/homelab-ops/blob/main/charts/csi-driver-nfs/values.yaml), [static media storage](https://github.com/harish2k01/homelab-ops/tree/main/infra/media), [Immich manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/immich), [SonarQube database](https://github.com/harish2k01/homelab-ops/blob/main/manifests/sonarqube/database.yaml).
+For current topology and reasoning, see [Storage and databases](Storage-and-databases), [Physical SSD monitoring](Physical-SSD-monitoring), and the per-application pages. Source configuration: [Longhorn](https://github.com/harish2k01/homelab-ops/blob/main/charts/longhorn/values.yaml), [NFS CSI](https://github.com/harish2k01/homelab-ops/blob/main/charts/csi-driver-nfs/values.yaml), [static media storage](https://github.com/harish2k01/homelab-ops/tree/main/charts/media), [Immich manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/immich), [SonarQube database](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarqube/database.yaml).

@@ -1,5 +1,11 @@
 # 🗃️ Historical cluster audit — 19 October 2026
 
+> **Changed since this snapshot (checked 1 December 2026):**
+> - Nodes run Talos v1.14.7 and Kubernetes v1.37.3.
+> - Argo CD has 66 Applications: the root `argocd-apps` plus 65 children, all Synced and Healthy. Merging to `main` deploys; see [GitOps workflows](GitOps-workflows).
+> - Removed Application files: external-secrets-operator, hashicorp-vault, ingress-nginx, jellyfin (runs as an LXC on Proxmox), grafana-dashboards, portfolio-dev, portfolio-tracker. Added since: adguardhome-sync, metrics-server, olympus, profilarr, railwatch, vector, verdaccio, zot, media.
+> - PaperVault and its database are no longer in the cluster. CNPG now runs five Clusters; see [Storage and databases](Storage-and-databases).
+
 This page is an archived observation, not the current deployment design. On
 21 October 2026 the main-push `GitOps Reconcile` workflow was disabled; the
 repository is moving to [preview-only GitHub Actions](GitOps-workflows). The

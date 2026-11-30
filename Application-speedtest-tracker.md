@@ -46,4 +46,4 @@ Restore a consistent `/config` backup with its database and original application
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/speedtest-tracker.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/speedtest-tracker/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/speedtest-tracker).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/speedtest-tracker).

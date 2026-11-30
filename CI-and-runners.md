@@ -50,15 +50,12 @@ Fork checks use GitHub-hosted runners without infrastructure credentials. The
 preview reads Argo CD and publishes added/removed/modified resources; it does not
 apply an Application, request sync, or enter a deployment environment.
 
-After an image-reference commit, existing Argo CD Applications independently
-follow their sources and automated-sync settings. New Application definitions
-need registration through an Argo-managed parent/ApplicationSet or an operator;
-Actions does not register them. Removing a file does not itself delete its live
-Application. See [PR previews and Argo CD delivery](GitOps-workflows) for the
-ownership and lifecycle checks.
+After an image-reference commit, Argo CD Applications follow their sources and
+automated-sync settings. The root Application `argocd-apps` registers, updates and
+deletes Applications as files in `argocd-apps/` change, so merging is the deploy.
+See [PR previews and Argo CD delivery](GitOps-workflows) for the lifecycle.
 
-The legacy main-push `GitOps Reconcile` workflow was disabled on 21 October 2026
-and its deployment source has been removed. Old approval and deployment-account errors belong to that
+The legacy main-push `GitOps Reconcile` workflow was removed in October 2026. Old approval and deployment-account errors belong to that
 retired path; they are not prerequisites for a current preview.
 
 ## Preview startup and tool caching

@@ -17,13 +17,17 @@ The controller encryption key is essential for recovery. Reapplying encrypted ob
 
 CloudNativePG generates some application connection credentials, such as `sonarqube-database-app`; these are runtime resources owned by its database Cluster rather than a shared static credential used across databases.
 
-## Staged integrations
+## Sealing a new Secret
 
-**External Secrets Operator and HashiCorp Vault are configured but are not currently used.** They must not be treated as the active backend for the Secret references above.
+Seal against the live controller and commit only the encrypted output. The `kubeseal` binary must match the controller closely enough to fetch its certificate:
 
-The staged `ClusterSecretStore` named `vault` points at `http://vault.hashicorp-vault.svc:8200`, selects the KV v2 `secret` path, and describes Kubernetes authentication through mount `kubernetes`, role `external-secrets`, and ServiceAccount `external-secrets` in `external-secrets-operator`. Vault's checked-in server configuration does not enable HA or development mode. These declarations describe intended plumbing, not proof of a usable Vault auth role, initialized/unsealed server, populated secret paths, or active ExternalSecret consumers.
+```sh
+kubectl -n <namespace> create secret generic <name> \n  --from-literal=<key>=<value> --dry-run=client -o yaml \n  | kubeseal -o yaml > charts/<app>/sealedsecret.yaml
+```
 
-Adopting this path later requires both the operator resources and Vault-side policy, authentication, storage, and recovery configuration. Preserve the existing active Secret producer until consumers have a working replacement; two controllers writing the same Secret would create ambiguous ownership.
+List the file in that folder's `kustomization.yaml` (or in the chart's `sealedSecret` values where the chart supports it). The controller only decrypts for the namespace and name the Secret was sealed with; renaming or moving it needs a reseal.
+
+External Secrets Operator and HashiCorp Vault were never running; their Application files were removed on 1 December 2026 and their charts remain in the repository. Sealed Secrets is the only Secret delivery path.
 
 ## Identity boundaries
 
@@ -34,12 +38,10 @@ Application create/update/sync/delete permission. The native dry-run comparison'
 Kubernetes identity is the Argo API server; see [preview RBAC diagnosis](GitOps-workflows)
 when Kubernetes refuses that comparison.
 
-The former main-push deployment workflow was disabled on 21 October 2026 and is
-being removed, together with its declared `gitops-pr-deployer` account/policy.
-Existing unused GitHub secrets are not consumed by preview; their presence is
-not a deployment path. The preview does not use a protected deployment environment
-or ask for approval. Existing Argo CD Applications retain their independent
-source tracking and automated-sync behavior.
+The former main-push deployment workflow and its `gitops-pr-deployer` account were
+removed in October 2026. Deployment needs no GitHub identity at all: Argo CD pulls
+from `main`, and the root Application `argocd-apps` keeps Applications in step
+with `argocd-apps/`.
 
 The ARC runner controller uses a GitHub App Secret to register repository-scoped runners. Release/version updates also depend on GitHub App authorization in their calling workflow. Kubernetes ServiceAccounts and RBAC authorize controller/API access inside the cluster; they are different identities from a GitHub App installation.
 
@@ -57,4 +59,4 @@ kubectl -n <namespace> describe pod <pod>
 
 Inspect controller events and the consuming pod's missing-Secret or missing-key error. Confirm the Secret name, namespace, and expected key without printing its value. An application-specific authentication error after successful injection points to validity or permissions in the external service, rather than merely the existence of the Secret.
 
-Sources: [Sealed Secrets values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sealed-secrets/values.yaml), [staged Vault store](https://github.com/harish2k01/homelab-ops/blob/main/manifests/external-secrets-operator/vault-clustersecretstore.yaml), [Vault values](https://github.com/harish2k01/homelab-ops/blob/main/charts/hashicorp-vault/values.yaml), [External Secrets values](https://github.com/harish2k01/homelab-ops/blob/main/charts/external-secrets-operator/values.yaml), [ARC integration manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/actions-runner-controller).
+Sources: [Sealed Secrets values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sealed-secrets/values.yaml), [ARC integration manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/actions-runner-controller).

@@ -4,7 +4,7 @@ Umami serves analytics at **https://umami.harish2k01.xyz**, namespace **`umami`*
 
 ## Collection and database path
 
-HTTPRoute `umami` → Service `umami:3000` → Deployment `umami` → PostgreSQL Service `umami-db:5432`. StatefulSet `umami-db` stores database `umami` on Longhorn claim `data-umami-db-0` (1Gi), mounted at `/var/lib/postgresql/data`. Credentials come from `umami-postgresql-secret`. Internal PostgreSQL is enabled; external database mode is disabled.
+HTTPRoute `umami` → Service `umami:3000` → Deployment `umami` → PostgreSQL Service `umami-cnpg-rw:5432`. The CloudNativePG Cluster `umami-cnpg` (one instance, PostgreSQL 17, 2 GiB Longhorn claim `umami-cnpg-1`) stores database `umami`, with credentials from `umami-postgresql-secret`. It has **no backups configured**.
 
 Website IDs, domains, users, and application settings live in Umami's database/UI. Installing the chart does not insert a tracking script into every site. Cloudflare/access rules must allow intended browser collection requests: an auth redirect instead of the script/API response is visible in the site's browser network panel.
 
@@ -14,8 +14,8 @@ Check the affected site's actual script URL and website ID. In developer tools, 
 
 ```sh
 kubectl -n umami logs deployment/umami --tail=150
-kubectl -n umami get statefulset umami-db
-kubectl -n umami logs statefulset/umami-db --tail=100
+kubectl -n umami get clusters.postgresql.cnpg.io umami-cnpg
+kubectl -n umami logs umami-cnpg-1 -c postgres --tail=100
 ```
 
 Database authentication/migration/write errors can stop collection while a frontend page loads. Match server logs to one test page view, then verify the correct website and time range in the UI.
@@ -24,8 +24,8 @@ Database authentication/migration/write errors can stop collection while a front
 
 ```sh
 kubectl -n umami get deployment umami
-kubectl -n umami get pvc data-umami-db-0
-kubectl -n umami get endpointslice -l kubernetes.io/service-name=umami-db
+kubectl -n umami get pvc umami-cnpg-1
+kubectl -n umami get endpointslice -l kubernetes.io/service-name=umami-cnpg-rw
 kubectl -n umami port-forward service/umami 3000:3000
 ```
 
@@ -39,4 +39,4 @@ PostgreSQL stores analytics history and application accounts/settings. Restore a
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/umami.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/umami/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/umami).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/umami).

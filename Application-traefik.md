@@ -78,7 +78,7 @@ apex/wildcard `.xyz` rules point to `.200`, not directly to this gateway.
 
 Routing is stateless configuration; certificate issuance state and referenced TLS
 Secrets have their own controllers. Correct the owning [Traefik values](https://github.com/harish2k01/homelab-ops/blob/main/charts/traefik/values.yaml),
-[Gateway manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/traefik),
+[Gateway manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/traefik),
 or application's HTTPRoute in Git. Preserve the shared MetalLB address/ports and
 check certificate references before replacing the gateway.
 

@@ -1,6 +1,6 @@
 # 📺 Sonarr — series downloads and episode import
 
-Sonarr manages the regular series library: it searches through configured indexers, sends selected releases to qBittorrent, then imports completed files from the shared filesystem. This instance has a separate configuration database from `sonarranime`. Check the instance selected by Seerr before investigating a missing request.
+Sonarr manages the regular series library: it searches through configured indexers, sends selected releases to qBittorrent, then imports completed files from the shared filesystem. This instance has its own databases, separate from `sonarranime`. Check the instance selected by Seerr before investigating a missing request.
 
 ## Connection and storage reference
 
@@ -9,13 +9,14 @@ Sonarr manages the regular series library: it searches through configured indexe
 | Namespace / workload | `media` / Deployment `sonarr` |
 | Internal endpoint | `http://sonarr.media.svc.cluster.local:8989` |
 | Browser access | `https://sonarr.k8s.harish2k01.xyz` |
-| Configuration | `sonarr` Longhorn claim, 512Mi, mounted at `/config` |
+| Configuration | `sonarr` Longhorn claim, 512Mi, mounted at `/config`: settings file, logs and the app's own backups |
+| Database | `sonarr-main` and `sonarr-log` on the shared [media-postgres](Application-media) cluster, role and Secret `media-postgres-sonarr` |
 | Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
 | File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
 ## How this deployment is arranged
 
-The 512Mi configuration database tracks series, episode monitoring and download history. Select the regular-series root folder under `/vault/Shows`, configure Prowlarr indexers and add qBittorrent with the intended category. This namespace-wide media mount does not merge the state or profiles of the separate anime instance.
+Its PostgreSQL databases track series, episode monitoring and download history. Select the regular-series root folder under `/vault/Shows`, configure Prowlarr indexers and add qBittorrent with the intended category. This namespace-wide media mount does not merge the state or profiles of the separate anime instance.
 
 ## A request never appears or a search finds nothing
 
@@ -47,6 +48,6 @@ kubectl -n media get pvc sonarr media-vault-pvc
 kubectl -n media describe pod -l app.kubernetes.io/instance=sonarr
 ```
 
-Expect a ready endpoint on port 8989 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `sonarr` concerns its Longhorn configuration database; a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
+Expect a ready endpoint on port 8989 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `sonarr` concerns its Longhorn settings claim (the library data is in PostgreSQL); a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
 
 Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/sonarr.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarr/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

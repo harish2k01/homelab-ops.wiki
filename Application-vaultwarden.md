@@ -46,4 +46,4 @@ After restoring, verify login, client sync, an attachment, and an organization i
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/vaultwarden.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/vaultwarden/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/vaultwarden).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/vaultwarden).

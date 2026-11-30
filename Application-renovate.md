@@ -23,4 +23,4 @@ Check the exact chart/image revision being rendered and the PR's changed values.
 
 For auth failures, confirm the GitHub App installation and repository permissions and Secret references. Do not work around a broken App installation with a personal administrator token. Before manually launching another scan, check for an already running job to avoid duplicate API load.
 
-Sources: [job values](https://github.com/harish2k01/homelab-ops/blob/main/charts/renovate/values.yaml), [supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/renovate).
+Sources: [job values](https://github.com/harish2k01/homelab-ops/blob/main/charts/renovate/values.yaml), [supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/renovate).

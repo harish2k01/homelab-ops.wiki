@@ -8,13 +8,13 @@ Firefly III runs at **https://firefly.k8s.harish2k01.xyz** in namespace `firefly
 flowchart LR
   User --> Route[Traefik / firefly-iii route]
   Route --> App[firefly-iii:80 / container 8080]
-  App --> DB[firefly-iii-postgres:5432]
+  App --> DB[firefly-iii-cnpg-rw:5432]
   App --> Files[PVC firefly-iii-upload]
   Cron[firefly-iii-cron] --> App
   Luma[Luma frontend] --> App
 ```
 
-StatefulSet `firefly-iii-postgres` stores database `firefly` on Longhorn claim `postgres-data-firefly-iii-postgres-0` (1Gi). Attachments use `firefly-iii-upload` (1Gi) at `/var/www/html/storage/upload`; PostgreSQL mounts its data claim at `/var/lib/postgresql/data`. `firefly-iii-secret` supplies the application encryption key, database password, and cron token. Preserve the original encryption key with the backup; an unrelated replacement key is not a recovery.
+The database is the CloudNativePG Cluster `firefly-iii-cnpg` (one instance, PostgreSQL 16, 2 GiB Longhorn claim `firefly-iii-cnpg-1`), reached at `firefly-iii-cnpg-rw:5432`. It has **no backups configured**; see [Storage and databases](Storage-and-databases). Attachments use `firefly-iii-upload` (1Gi) at `/var/www/html/storage/upload`. `firefly-iii-secret` supplies the application encryption key, database password, and cron token. Preserve the original encryption key with the backup; an unrelated replacement key is not a recovery.
 
 CronJob `firefly-iii-cron` calls the internal cron endpoint on `0 3 * * *`. Its Kubernetes `timeZone` override is empty, so check cluster scheduling rather than assuming application's `TZ=Asia/Kolkata` also sets CronJob time. File cache/session drivers are selected; the Redis placeholder host is not an enabled Redis dependency. SMTP uses `smtp.mail.me.com:587`, built-in web authentication is selected, and `APP_URL` is the Firefly HTTPS hostname.
 
@@ -22,10 +22,10 @@ CronJob `firefly-iii-cron` calls the internal cron endpoint on `0 3 * * *`. Its 
 
 ```sh
 kubectl -n firefly-iii get deploy firefly-iii
-kubectl -n firefly-iii get statefulset firefly-iii-postgres
+kubectl -n firefly-iii get clusters.postgresql.cnpg.io firefly-iii-cnpg
 kubectl -n firefly-iii logs deployment/firefly-iii --tail=120
-kubectl -n firefly-iii logs statefulset/firefly-iii-postgres --tail=100
-kubectl -n firefly-iii get pvc firefly-iii-upload postgres-data-firefly-iii-postgres-0
+kubectl -n firefly-iii logs firefly-iii-cnpg-1 -c postgres --tail=100
+kubectl -n firefly-iii get pvc firefly-iii-upload firefly-iii-cnpg-1
 ```
 
 Expect one ready app, one ready database, and two Bound claims. Fix database startup/authentication failures before retrying initialization. A failed upgrade migration needs its exact error and a pre-upgrade backup; repeated version changes complicate recovery.
@@ -64,4 +64,4 @@ Restore consistent PostgreSQL data, uploads, and original encryption/credential 
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/firefly-iii.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/firefly-iii/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/firefly-iii).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/firefly-iii).

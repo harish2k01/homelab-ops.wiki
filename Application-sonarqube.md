@@ -46,4 +46,4 @@ Take a database-consistent backup before an upgrade that may migrate schema. Res
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/sonarqube.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarqube/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/sonarqube).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/sonarqube).

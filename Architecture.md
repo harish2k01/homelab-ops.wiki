@@ -18,7 +18,7 @@ NFS export.
 | NFS server | `10.10.10.104` | Shared media, Warehouse, and Immich library exports |
 | Separate public origin | `10.10.10.200:443` | Origin used by the apex/`*.harish2k01.xyz` tunnel rules; its proxy configuration is outside the Kubernetes audit |
 
-The four Kubernetes nodes run Talos. MetalLB allocates LAN Service addresses from
+The four nodes run Talos Linux v1.14.7 with Kubernetes v1.37.3 (flannel networking and kube-proxy). `zeus` is the only control-plane node and runs etcd; the others are workers. zeus and athena are Intel i5-6500T machines, hermes a Ryzen 5 2500U, and apollo a VM on the Proxmox host (Ryzen 5 5600G). Talos machine configuration lives in the separate `olympus-talos-k8s-cluster` repository. MetalLB allocates LAN Service addresses from
 `10.10.10.251–10.10.10.252`; those addresses are not node addresses. AdGuard DNS
 uses `.251`. Traefik HTTP/HTTPS and Syncthing's separate ports share `.252`.
 See [Live network reference](Live-network-reference) for the port-level map.
@@ -70,11 +70,11 @@ flowchart TD
 ```
 
 GitHub Actions renders proposed configuration and publishes resource differences
-for review. It does not write to the cluster. Existing Applications follow their
-sources through Argo CD's independent automated-sync settings. Application YAML
-must itself be managed by a parent/ApplicationSet or registered by an operator:
-adding or deleting a Git file alone does not create or delete the live Application.
-See [PR previews and Argo CD delivery](GitOps-workflows) for those lifecycle boundaries.
+for review. It does not write to the cluster. The root Application `argocd-apps`
+syncs every file in `argocd-apps/`, so merging a PR registers, updates or deletes
+Applications, and each Application auto-syncs its own sources. Removing a file
+deletes that Application and everything it manages. See
+[PR previews and Argo CD delivery](GitOps-workflows) for the full lifecycle.
 
 ## Where application data lives
 
@@ -95,19 +95,19 @@ flowchart LR
     Syncthing[Syncthing] -->|Warehouse claim| NFS
 ```
 
-Replication is not backup history. Longhorn's default backup URL is unset, and
-the three live CNPG clusters have no configured CNPG backup schedule. RailWatch
-has a separate logical dump job that writes inside the cluster. Read
+Replication is not backup history. Longhorn has no backup target, the five CNPG
+clusters (Firefly III, Immich, media, SonarQube, Umami) have no backup schedule,
+and RailWatch's nightly dump job is switched off until a backup target exists. Read
 [Storage and databases](Storage-and-databases) before planning a restore.
 
 ## How to observe the platform
 
 Prometheus collects metrics through discovery resources and exporters. Grafana
-queries Prometheus and Loki; Alloy supplies pod logs to Loki. Metrics can work
+queries Prometheus and Loki; Alloy supplies pod logs to Loki, and Vector forwards
+the Talos nodes' own service and kernel logs. Metrics can work
 while logs fail, and an exporter can be healthy while a Grafana query uses the
 wrong labels. [Observability](Observability) traces these pipelines and their
-failure checks. [Secrets and identity](Secrets-and-identity) explains the active
-Sealed Secrets path; Vault and External Secrets are configured but unused.
+failure checks. [Secrets and identity](Secrets-and-identity) explains the Sealed Secrets path.
 
 Next: [Networking and access](Networking-and-access), then
 [Storage and databases](Storage-and-databases). The [source repository](https://github.com/harish2k01/homelab-ops)

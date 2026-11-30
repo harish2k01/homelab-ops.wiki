@@ -1,6 +1,6 @@
 # 💬 Bazarr — subtitles for the main libraries
 
-Bazarr matches existing library files with configured subtitle providers and writes subtitle sidecars beside the media. `bazarr` has its own settings and 128Mi configuration volume; changing the other Bazarr instance will not repair this one.
+Bazarr matches existing library files with configured subtitle providers and writes subtitle sidecars beside the media. `bazarr` has its own database (`bazarr` on media-postgres) and 128Mi settings claim; changing the other Bazarr instance will not repair this one.
 
 ## Connection and storage reference
 
@@ -9,13 +9,14 @@ Bazarr matches existing library files with configured subtitle providers and wri
 | Namespace / workload | `media` / Deployment `bazarr` |
 | Internal endpoint | `http://bazarr.media.svc.cluster.local:6767` |
 | Browser access | `https://bazarr.k8s.harish2k01.xyz` |
-| Configuration | `bazarr` Longhorn claim, 128Mi, mounted at `/config` |
+| Configuration | `bazarr` Longhorn claim, 128Mi, mounted at `/config`: settings file, logs and the app's own backups |
+| Database | `bazarr` on the shared [media-postgres](Application-media) cluster, role and Secret `media-postgres-bazarr` |
 | Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
 | File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
 ## How this deployment is arranged
 
-The 128Mi configuration claim stores provider connections, language profiles and application links. Start by selecting the intended main-library Radarr/Sonarr servers, then set language profiles and provider accounts. `/vault` is writable because subtitle files are saved beside existing media, rather than in a separate subtitle volume.
+Its database stores provider connections, language profiles and application links. Start by selecting the intended main-library Radarr/Sonarr servers, then set language profiles and provider accounts. `/vault` is writable because subtitle files are saved beside existing media, rather than in a separate subtitle volume.
 
 ## Library entries are missing
 
@@ -44,6 +45,6 @@ kubectl -n media get endpointslices -l kubernetes.io/service-name=bazarr
 kubectl -n media describe pvc bazarr
 ```
 
-Expect a ready endpoint on 6767 and the `bazarr` claim `Bound`. Missing endpoints lead to pod readiness/logs. A full 128Mi configuration volume can prevent state updates: check `df -h /config`, then inspect logs/history/database growth before changing retention or storage. Preserve the original claim when recovering settings.
+Expect a ready endpoint on 6767 and the `bazarr` claim `Bound`. Missing endpoints lead to pod readiness/logs. A full 128Mi settings claim can stop logging and backups: check `df -h /config`, then inspect log growth before changing retention or storage. Preserve the original claim when recovering settings.
 
 Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/bazarr.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/bazarr/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

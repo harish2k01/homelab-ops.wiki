@@ -48,4 +48,4 @@ Preserve both device identity/config and actual Warehouse data. Config alone res
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/syncthing.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/syncthing/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/syncthing).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/syncthing).

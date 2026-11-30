@@ -9,13 +9,14 @@ Radarr manages the UHD movie library: it searches through configured indexers, s
 | Namespace / workload | `media` / Deployment `radarr4k` |
 | Internal endpoint | `http://radarr4k.media.svc.cluster.local:7878` |
 | Browser access | `https://radarr-4k.k8s.harish2k01.xyz` |
-| Configuration | `radarr4k` Longhorn claim, 512Mi, mounted at `/config` |
+| Configuration | `radarr4k` Longhorn claim, 512Mi, mounted at `/config`: settings file, logs and the app's own backups |
+| Database | `radarr4k-main` and `radarr4k-log` on the shared [media-postgres](Application-media) cluster, role and Secret `media-postgres-radarr4k` |
 | Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
 | File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
 ## How this deployment is arranged
 
-A separate 512Mi Longhorn database keeps UHD selection, profiles, history and monitoring independent of ordinary Radarr. Choose the UHD root folders under `/vault/Movies`, then connect this instance separately in Prowlarr and Seerr. Use the `radarr4k` Service name internally even though its browser hostname contains `radarr-4k`.
+Separate PostgreSQL databases keep UHD selection, profiles, history and monitoring independent of ordinary Radarr. Choose the UHD root folders under `/vault/Movies`, then connect this instance separately in Prowlarr and Seerr. Use the `radarr4k` Service name internally even though its browser hostname contains `radarr-4k`.
 
 ## A request never appears or a search finds nothing
 
@@ -47,6 +48,6 @@ kubectl -n media get pvc radarr4k media-vault-pvc
 kubectl -n media describe pod -l app.kubernetes.io/instance=radarr4k
 ```
 
-Expect a ready endpoint on port 7878 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `radarr4k` concerns its Longhorn configuration database; a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
+Expect a ready endpoint on port 7878 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `radarr4k` concerns its Longhorn settings claim (the library data is in PostgreSQL); a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
 
 Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/radarr4k.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/radarr4k/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

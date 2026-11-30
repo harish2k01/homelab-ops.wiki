@@ -72,4 +72,4 @@ Recover PostgreSQL and the main library from compatible restore points. Preserve
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/immich.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/immich/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/immich).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/immich).

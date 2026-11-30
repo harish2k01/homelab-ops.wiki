@@ -2,7 +2,7 @@
 
 The stack runs in namespace `media`. The most useful way to debug it is to identify where a title stops moving: request, indexer search, download, import, subtitles, library scan or playback. A ready pod at a later stage cannot repair a failed earlier handoff.
 
-Read this chapter first, then follow [Seerr](Application-seerr) → [Prowlarr](Application-prowlarr) → [qBittorrent](Application-qbittorrent) → the relevant [movie](Application-radarr) or [series](Application-sonarr) importer → [Bazarr](Application-bazarr) → [Jellyfin](Application-jellyfin). Use the separate 4K/anime guides when that instance owns the title.
+Read this chapter first, then follow [Seerr](Application-seerr) → [Prowlarr](Application-prowlarr) → [qBittorrent](Application-qbittorrent) → the relevant [movie](Application-radarr) or [series](Application-sonarr) importer → [Bazarr](Application-bazarr) → Jellyfin. Use the separate 4K/anime guides when that instance owns the title.
 
 ```mermaid
 flowchart LR
@@ -15,10 +15,11 @@ flowchart LR
   Arr -->|Imports into library at /vault| NFS
   Arr -. Library inventory .-> Bazarr[Bazarr / Bazarr4k]
   Bazarr -->|Writes subtitle sidecars| NFS
-  NFS -->|Declared read-only subPaths| Jellyfin[Jellyfin: absent from captured cluster]
+  NFS -->|NFS export| Jellyfin[Jellyfin: LXC on Proxmox, outside Kubernetes]
+  Profilarr -. Quality profiles and custom formats .-> Arr
 ```
 
-The arrows show the intended application workflow, which must be connected in each service’s UI; Kubernetes confirms the workload, Service and mount layer. The shared NFS paths are declared and mounted for the running automation apps. The Jellyfin branch is repository configuration awaiting a verified deployment location.
+The arrows show the intended application workflow, which must be connected in each service’s UI; Kubernetes confirms the workload, Service and mount layer. The shared NFS paths are declared and mounted for the running automation apps. Jellyfin is not part of the cluster: it runs in an LXC container on the Proxmox host (Ryzen 5 5600G) and reads the same NAS library. [Profilarr](Application-profilarr) pushes quality profiles and custom formats into the *arr apps.
 
 ## Pipeline and service addresses
 
@@ -31,9 +32,10 @@ The arrows show the intended application workflow, which must be connected in ea
 | Series automation | [Sonarr](Application-sonarr) / [Sonarr Anime](Application-sonarranime), service `sonarr` / `sonarranime`, port 8989 | Episode match, queue warning and root folder |
 | Download | [qBittorrent](Application-qbittorrent), `qbittorrent.media.svc.cluster.local:8080` | Client connection, category, save path and tracker state |
 | Subtitles | [Bazarr](Application-bazarr) / [Bazarr 4K](Application-bazarr4k), service `bazarr` / `bazarr4k`, port 6767 | Library connection, language profile and file permissions |
-| Playback | [Jellyfin](Application-jellyfin), declared but absent from captured cluster inventory | Establish actual server location before testing playback |
+| Quality profiles | [Profilarr](Application-profilarr), `profilarr.k8s.harish2k01.xyz` | Last sync result per *arr instance |
+| Playback | Jellyfin, LXC container on the Proxmox host (outside Kubernetes) | Library path on the NAS, transcoding on the host |
 
-UI-managed credentials, API connections, profiles and root folders are stored in the applications’ configuration databases. Their actual selected values were not inspected by querying Kubernetes. Each runbook explains where to check them without publishing credentials.
+UI-managed credentials, API connections, profiles and root folders are stored in each application's PostgreSQL database on the shared [media-postgres](Application-media) cluster. Their actual selected values were not inspected by querying Kubernetes. Each runbook explains where to check them without publishing credentials.
 
 ## Shared storage: the path that must agree
 
@@ -41,7 +43,7 @@ UI-managed credentials, API connections, profiles and root folders are stored in
 
 qBittorrent, both Radarr instances, both Sonarr instances and both Bazarr instances mount that claim read/write at `/vault`. Their configured UID/GID and fsGroup are 1000. A download path `/vault/...` should refer to the same file in every one of those pods. A remote-path mapping is not normally needed when both applications already use that path. The application-specific root folder, download category and save directory still need to agree.
 
-Jellyfin’s declared mounts are read-only subPaths such as `/data/english` for `Movies/English Movies HD` and `/tv` for `Shows/Shows`; the full translation table is in its runbook. Prowlarr, Seerr and FlareSolverr do not need the shared media mount. Application configuration lives separately on individual Longhorn claims (`/config` for most apps, `/app/config` for Seerr), so a broken configuration volume and a broken NFS export have different symptoms and recovery paths.
+Prowlarr, Seerr and FlareSolverr do not need the shared media mount. Settings files live on individual Longhorn claims (`/config` for most apps, `/app/config` for Seerr) and library data in media-postgres, so a broken settings volume, a database outage and a broken NFS export have different symptoms and recovery paths.
 
 ## Download succeeded, import failed
 
@@ -79,4 +81,4 @@ qBittorrent's TCP 8080 Service is only the Web UI: the captured deployment has n
 
 Preserve the original `/config` claim when a setup wizard unexpectedly appears; replacing it can lose accounts, library settings, indexer definitions and request history while media files remain intact. NFS media and Longhorn configuration also need separate backup coverage. Retain policy protects against automatic PV deletion, not accidental file deletion or loss of the NFS server. See [Storage and databases](Storage-and-databases) and the individual runbook before changing storage.
 
-Sources: [media PV](https://github.com/harish2k01/homelab-ops/blob/main/infra/media/media-vault-pv.yaml), [media PVC](https://github.com/harish2k01/homelab-ops/blob/main/infra/media/media-vault-pvc.yaml), [media chart values](https://github.com/harish2k01/homelab-ops/tree/main/charts), [application catalog](Application-catalog).
+Sources: [media PV](https://github.com/harish2k01/homelab-ops/blob/main/charts/media/media-vault-pv.yaml), [media PVC](https://github.com/harish2k01/homelab-ops/blob/main/charts/media/media-vault-pvc.yaml), [media chart values](https://github.com/harish2k01/homelab-ops/tree/main/charts), [application catalog](Application-catalog).

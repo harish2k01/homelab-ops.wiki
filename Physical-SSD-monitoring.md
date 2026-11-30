@@ -75,4 +75,4 @@ The chart includes read-only parser/report tests:
 python -B charts/smartctl-exporter/tests/test_extended.py
 ```
 
-Sources: [NFD values](https://github.com/harish2k01/homelab-ops/blob/main/charts/node-feature-discovery/values.yaml), [exporter chart](https://github.com/harish2k01/homelab-ops/tree/main/charts/smartctl-exporter), [alert rules](https://github.com/harish2k01/homelab-ops/blob/main/manifests/smartctl-exporter/prometheus-rule.yaml).
+Sources: [NFD values](https://github.com/harish2k01/homelab-ops/blob/main/charts/node-feature-discovery/values.yaml), [exporter chart](https://github.com/harish2k01/homelab-ops/tree/main/charts/smartctl-exporter), [alert rules](https://github.com/harish2k01/homelab-ops/blob/main/charts/smartctl-exporter/files/prometheus-rule.yaml).

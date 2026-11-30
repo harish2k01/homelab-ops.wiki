@@ -1,6 +1,6 @@
 # 🎟️ Seerr — requests and automation handoff
 
-Seerr is the request front end at the historical hostname `jellyseerr`. It sends approved requests to configured Radarr/Sonarr servers; it does not itself download or import files. Its 128Mi configuration volume contains the application’s own settings and request state.
+Seerr is the request front end at the historical hostname `jellyseerr`. It sends approved requests to configured Radarr/Sonarr servers; it does not itself download or import files. Its requests and settings live in the `seerr` database on media-postgres; its 128Mi claim contains the application’s own settings and request state.
 
 ## Connection and storage reference
 
@@ -9,7 +9,8 @@ Seerr is the request front end at the historical hostname `jellyseerr`. It sends
 | Namespace / workload | `media` / Deployment `seerr` |
 | Internal endpoint | `http://seerr.media.svc.cluster.local:5055` |
 | Browser access | `https://jellyseerr.k8s.harish2k01.xyz` |
-| Configuration | `seerr` Longhorn claim, 128Mi, mounted at `/app/config` |
+| Configuration | `seerr` Longhorn claim, 128Mi, mounted at `/app/config`: settings file, logs and the app's own backups |
+| Database | `seerr` on the shared [media-postgres](Application-media) cluster, role and Secret `media-postgres-seerr` |
 
 ## How this deployment is arranged
 
@@ -38,7 +39,7 @@ Expect a ready Seerr endpoint on 5055. Read the target-server error around the f
 
 ## Media-server login, availability or library status is wrong
 
-Check the media-server URL configured inside Seerr and test it from Seerr’s settings. Jellyfin is declared in this repository but was absent from the captured Kubernetes Application, pod and Service inventory on 19 October; do not assume `jellyfin.media.svc.cluster.local` currently resolves. If Seerr uses a different Jellyfin server, follow that configured endpoint. Use [Jellyfin](Application-jellyfin) for the declared deployment and path mapping. Library scans and availability synchronization are application tasks, separate from Kubernetes readiness.
+Check the media-server URL configured inside Seerr and test it from Seerr’s settings. Jellyfin runs outside Kubernetes, in an LXC container on the Proxmox host, so Seerr must use that host's address rather than a cluster Service name; do not assume `jellyfin.media.svc.cluster.local` currently resolves. If Seerr uses a different Jellyfin server, follow that configured endpoint. Library scans and availability synchronization are application tasks, separate from Kubernetes readiness.
 
 ## Front end fails or requests disappear
 

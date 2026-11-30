@@ -24,4 +24,4 @@ Historical readiness timeouts appeared in the live event audit; compare current 
 
 If SMART reports degradation, identify the actual disk/node and protect its data before replacement. Do not use device erase, repair, or long self-test commands as routine dashboard troubleshooting. The [full SSD guide](Physical-SSD-monitoring) covers the metric/report integration and interpretation.
 
-Sources: [local chart](https://github.com/harish2k01/homelab-ops/tree/main/charts/smartctl-exporter), [rules/manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/smartctl-exporter).
+Sources: [local chart](https://github.com/harish2k01/homelab-ops/tree/main/charts/smartctl-exporter), [rules/manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/smartctl-exporter).

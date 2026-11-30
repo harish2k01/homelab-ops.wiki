@@ -35,4 +35,4 @@ Verify the rule is loaded/firing, Alertmanager receives it, and grouping/inhibit
 
 For unavailable UIs, check their HTTPRoutes/Service endpoints before changing Prometheus. For Pending/readonly claims inspect [Longhorn](Application-longhorn). Preserve Grafana UI configuration and real backups before storage changes; reinstalling the chart does not recreate every UI-created data source or Git Sync connection.
 
-Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/kube-prometheus-stack/values.yaml), [monitoring manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/kube-prometheus-stack), [Observability](Observability).
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/kube-prometheus-stack/values.yaml), [monitoring manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/kube-prometheus-stack), [Observability](Observability).

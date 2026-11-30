@@ -30,4 +30,4 @@ Redeploy the exporter from Git and restore the referenced Secret if required. No
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/pve-exporter.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/pve-exporter/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/pve-exporter).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/pve-exporter).

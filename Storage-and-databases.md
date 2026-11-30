@@ -38,35 +38,33 @@ The storage nodes are `hermes` (`10.10.10.221`), `apollo` (`10.10.10.222`), and 
 
 A PVC is the application's request; its PV identifies a provisioned volume, and `csi.volumeHandle` links to the Longhorn Volume object. That volume attaches to a consuming node while its replicas normally reside on two storage nodes. Host free space, application filesystem size, scheduled replica capacity, and actual stored bytes describe different things.
 
-At the snapshot, **41 volumes were attached and healthy**. Two were detached with unknown robustness: the retained former Vault volume and RailWatch's backup claim between scheduled jobs. Detached/unknown alone is not evidence of corruption. All volumes requested two replicas. The three storage nodes and their disks were Ready and Schedulable. The additional `longhorn-static` StorageClass has live reclaim policy **Delete**, unlike the dynamic default class's Retain policy.
+At the snapshot, **41 volumes were attached and healthy**. Two were detached with unknown robustness at that snapshot (a retained former Vault volume and a RailWatch backup claim); neither exists any more. Detached/unknown alone is not evidence of corruption. All volumes requested two replicas. The three storage nodes and their disks were Ready and Schedulable. The additional `longhorn-static` StorageClass has live reclaim policy **Delete**, unlike the dynamic default class's Retain policy.
 
 The default Longhorn BackupTarget has an empty URL and is unavailable, with message `backup target URL is empty`. One historical Backup object, `backup-7ea219dc049a4ad7`, records `Completed` from May 2026 for Tailscale state. That old record does not establish that its backup destination is accessible or restorable now. `backupTargetName: default` in the StorageClass does not establish an off-cluster destination. The weekly filesystem-trim job described above reclaims space; it is not a backup schedule.
 
 ## Dedicated PostgreSQL clusters
 
-CloudNativePG manages **three live** `postgresql.cnpg.io/v1` Clusters. Immich and SonarQube are explicit manifests in this repository; PaperVault's Cluster is supplied by its application chart:
+CloudNativePG manages **five** `postgresql.cnpg.io/v1` Clusters (checked 1 December 2026), each declared in its app's folder under `charts/`:
 
-| Cluster | Namespace | Instances | Data PVC | Application connection |
-| --- | --- | --- | --- | --- |
-| `immich-database` | `immich` | 1 | 5 GiB, `longhorn` | `immich-database-rw.immich.svc.cluster.local:5432` |
-| `papervault-database` | `papervault` | 1 | 5 GiB, `longhorn` | `papervault-database-rw.papervault.svc.cluster.local:5432` |
-| `sonarqube-database` | `sonarqube` | 1 | 2 GiB, `longhorn` | `sonarqube-database-rw:5432` |
+| Cluster | Namespace | Instances | Data PVC | Image | Used by |
+| --- | --- | --- | --- | --- | --- |
+| `firefly-iii-cnpg` | `firefly-iii` | 1 | 2 GiB | `postgresql:16.16-standard-bookworm` | Firefly III |
+| `immich-database` | `immich` | 1 | 5 GiB | `cloudnative-vectorchord:16.9-0.4.3` | Immich |
+| `media-postgres` | `media` | 2 | 4 GiB each | `postgresql:16-standard-trixie` | Sonarr ×2, Radarr ×2, Prowlarr, Bazarr ×2, Seerr ([details](Application-media)) |
+| `sonarqube-database` | `sonarqube` | 1 | 2 GiB | `postgresql:18.3-system-trixie` | SonarQube |
+| `umami-cnpg` | `umami` | 1 | 2 GiB | `postgresql:17` | Umami |
 
-Immich uses the CloudNative VectorChord PostgreSQL image, preloads `vchord.so`, and creates the `vchord` and `earthdistance` extensions during initialization. It reads database credentials from `immich-db-secret`. The chart also enables Valkey with a 512 MiB Longhorn claim and machine-learning cache with a 5 GiB claim. The server's read-only external library at `/external-library` is separate from the managed library.
+Clients use `<cluster>-rw.<namespace>.svc.cluster.local:5432`. All volumes are on `longhorn`. Only `media-postgres` has a standby instance; a single instance is not database failover, even when its Longhorn volume has two replicas.
 
-SonarQube enables its external JDBC connection to the CloudNativePG read/write Service and references the operator-generated `sonarqube-database-app` Secret for its password. A single CNPG instance is not database failover redundancy, even when its underlying Longhorn volume has two replicas.
+Immich uses the CloudNative VectorChord image, preloads `vchord.so`, and creates the `vchord` and `earthdistance` extensions during initialization. It reads credentials from `immich-db-secret`. The chart also enables Valkey with a 512 MiB Longhorn claim and a 5 GiB machine-learning cache. The server's read-only external library at `/external-library` is separate from the managed library. SonarQube references the operator-generated `sonarqube-database-app` Secret.
 
-PaperVault uses `ghcr.io/cloudnative-pg/postgresql:18.4-system-trixie` and initdb Secret reference `papervault-database-user`. Its object storage, Redis, and model caches have separate Longhorn claims. SonarQube's live PostgreSQL image is `ghcr.io/cloudnative-pg/postgresql:18.3-system-trixie`; Immich's is `ghcr.io/tensorchord/cloudnative-vectorchord:16.9-0.4.3`. All three clusters reported `Cluster in healthy state`, Ready=True, and one ready instance. Their primary data claims are `<cluster-name>-1`.
+**No Cluster configures `spec.backup`**, and there are no Backup or ScheduledBackup objects, so there is no recoverability point for any of them. `ContinuousArchiving=True` alone does not mean WAL is archived anywhere outside the cluster. The CNPG alerts (`CNPGBackupFailing`, `CNPGWALArchivingFailing`) only fire once backups exist.
 
-None of the three Clusters configures `spec.backup`, bootstrap recovery, or external recovery clusters. No CNPG Backup or ScheduledBackup objects existed, and no first recoverability point or successful-backup timestamp was reported. `ContinuousArchiving=True` alone does not establish an external WAL archive or point-in-time recovery. These are confirmed missing Kubernetes backup configurations; external backup tooling, NAS snapshots, manual dumps, and restore drills were not inspected.
+Ghost keeps its own MySQL (`ghost/data-ghost-mysql8-0`, 2 GiB) next to its 2 GiB content claim. Uptime Kuma's database and application claims are each 2 GiB.
 
-Other applications have their own database persistence. Ghost's MySQL uses `ghost/data-ghost-mysql-0` (1 GiB), separate from its 2 GiB content claim. Umami uses `umami/data-umami-db-0` (1 GiB); Firefly III uses `firefly-iii/postgres-data-firefly-iii-postgres-0` (1 GiB), separate from its 1 GiB uploads claim. Uptime Kuma's database and application claims are each 2 GiB. They do not automatically consume a CNPG cluster.
+## RailWatch database
 
-## RailWatch database dumps
-
-RailWatch has separate `railwatch-postgres-data` and `railwatch-postgres-backups` claims, each 2 GiB on Longhorn. Its `railwatch-postgres-backup` CronJob uses `postgres:18-alpine`, runs `0 3 * * *` with explicit timezone `Asia/Kolkata`, and last completed successfully at **03:00:14 IST on 19 October 2026**.
-
-The job writes custom-format `pg_dump -Fc` archives under `/backups`, checks their archive listing using `pg_restore --list`, and removes matching dump files older than 14 days. Listing an archive is not a complete database restore test. The backup claim remains in the same cluster and Longhorn system as the source data. Off-cluster copies, retained archive contents, remaining filesystem capacity, and a full restore rehearsal were not verified.
+RailWatch runs its own PostgreSQL 18 StatefulSet on the 2 GiB `railwatch-postgres-data` claim. Its nightly `pg_dump` CronJob is **disabled** (`backup.enabled: false` in the chart): the `railwatch-postgres-backups` claim it needs was never created, so every run sat Pending. It stays off until a backup target exists, so RailWatch currently has no dumps.
 
 ## Operating and recovering storage
 
@@ -113,11 +111,11 @@ kubectl -n immich get service immich-database-rw
 kubectl get backups.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io -A
 ```
 
-The healthy snapshot has one ready instance, primary `immich-database-1`, Cluster phase `Cluster in healthy state`, and the read/write Service on port 5432. If the volume is healthy but CNPG is not Ready, inspect the Cluster events and PostgreSQL startup errors before treating the incident as storage loss. Check PaperVault and SonarQube through the equivalent names in the database table.
+The healthy snapshot has one ready instance, primary `immich-database-1`, Cluster phase `Cluster in healthy state`, and the read/write Service on port 5432. If the volume is healthy but CNPG is not Ready, inspect the Cluster events and PostgreSQL startup errors before treating the incident as storage loss. Check the other Clusters through the equivalent names in the database table.
 
 Before a database restore, identify an actual backup artifact, its timestamp and format, required PostgreSQL major version and extensions, credential references, and a destination claim with enough capacity. Immich needs the VectorChord/extension-compatible image as well as its media exports. None of the three CNPG clusters currently declares an operator-managed backup or recovery source, so a healthy status must not be used as evidence that a restore source exists. Preserve the original volume and test recovery into an isolated destination before directing the application to restored data.
 
-For RailWatch, inspect `kubectl -n railwatch describe cronjob railwatch-postgres-backup` and `kubectl -n railwatch get jobs --sort-by=.metadata.creationTimestamp`. A recent successful job establishes dump-command completion and an archive-list check. It does not establish that a retained archive can fully restore the application; inspect the selected dump and rehearse restoration before replacing its database.
+For RailWatch there is no dump to restore from while the CronJob is disabled. Re-enable `backup` in `charts/railwatch/values.yaml` once a backup claim or target exists, then confirm a job completes with `kubectl -n railwatch get jobs --sort-by=.metadata.creationTimestamp`.
 
 For a Pending pod, check PVC binding before debugging the application. A Bound claim can still fail to mount because of node attachment, NFS reachability, permissions, or replica health. Media applications commonly run with UID/GID 1000, so filesystem ownership remains relevant even when Kubernetes reports the volume Bound.
 
@@ -134,4 +132,4 @@ kubectl -n sonarqube get pods,service,pvc
 
 Changing a chart's PVC template is not the same as changing an existing StatefulSet volume claim template; immutable-field failures need a reviewed migration. Keep the existing claim and data recovery path explicit. A `Retain` policy means deleting a claim can leave its backing volume behind; it is not permission to delete or reuse that volume blindly. The repository does not declare a complete, tested restore procedure for every application's data or a universal off-cluster database backup destination.
 
-Sources: [Longhorn values](https://github.com/harish2k01/homelab-ops/blob/main/charts/longhorn/values.yaml), [NFS CSI values](https://github.com/harish2k01/homelab-ops/blob/main/charts/csi-driver-nfs/values.yaml), [media storage](https://github.com/harish2k01/homelab-ops/tree/main/infra/media), [Immich resources](https://github.com/harish2k01/homelab-ops/tree/main/manifests/immich), [Immich values](https://github.com/harish2k01/homelab-ops/blob/main/charts/immich/values.yaml), [SonarQube database](https://github.com/harish2k01/homelab-ops/blob/main/manifests/sonarqube/database.yaml), [SonarQube values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarqube/values.yaml).
+Sources: [Longhorn values](https://github.com/harish2k01/homelab-ops/blob/main/charts/longhorn/values.yaml), [NFS CSI values](https://github.com/harish2k01/homelab-ops/blob/main/charts/csi-driver-nfs/values.yaml), [media storage](https://github.com/harish2k01/homelab-ops/tree/main/charts/media), [Immich resources](https://github.com/harish2k01/homelab-ops/tree/main/charts/immich), [Immich values](https://github.com/harish2k01/homelab-ops/blob/main/charts/immich/values.yaml), [SonarQube database](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarqube/database.yaml), [SonarQube values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarqube/values.yaml).

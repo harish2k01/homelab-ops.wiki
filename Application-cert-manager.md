@@ -27,4 +27,4 @@ Challenge messages distinguish Cloudflare API permissions from DNS propagation. 
 
 Repair DNS/API access or the referenced credential through the normal secret process. Do not delete `wildcard-k8s-tls` as a renewal shortcut: it is serving many routes, and a replacement might not issue immediately. Do not publish controller logs without checking credential-bearing URLs.
 
-Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/cert-manager/values.yaml), [issuer manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/cert-manager).
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/cert-manager/values.yaml), [issuer manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/cert-manager).

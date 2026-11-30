@@ -9,13 +9,14 @@ Sonarr manages the anime series library: it searches through configured indexers
 | Namespace / workload | `media` / Deployment `sonarranime` |
 | Internal endpoint | `http://sonarranime.media.svc.cluster.local:8989` |
 | Browser access | `https://sonarr-anime.k8s.harish2k01.xyz` |
-| Configuration | `sonarranime` Longhorn claim, 512Mi, mounted at `/config` |
+| Configuration | `sonarranime` Longhorn claim, 512Mi, mounted at `/config`: settings file, logs and the app's own backups |
+| Database | `sonarranime-main` and `sonarranime-log` on the shared [media-postgres](Application-media) cluster, role and Secret `media-postgres-sonarranime` |
 | Media | `media-vault-pvc` at `/vault`, read/write; NFS `10.10.10.104:/mnt/MasterPool/Vault` |
 | File identity | UID/GID `1000`, pod `fsGroup: 1000` |
 
 ## How this deployment is arranged
 
-This instance isolates anime metadata, series type, episode numbering, monitoring and profiles in its own 512Mi database. Choose the anime root folder under `/vault/Shows` and register this instance separately in Seerr/Prowlarr. The internal Service is `sonarranime`; the browser hostname uses `sonarr-anime`.
+This instance isolates anime metadata, series type, episode numbering, monitoring and profiles in its own PostgreSQL databases. Choose the anime root folder under `/vault/Shows` and register this instance separately in Seerr/Prowlarr. The internal Service is `sonarranime`; the browser hostname uses `sonarr-anime`.
 
 ## A request never appears or a search finds nothing
 
@@ -47,6 +48,6 @@ kubectl -n media get pvc sonarranime media-vault-pvc
 kubectl -n media describe pod -l app.kubernetes.io/instance=sonarranime
 ```
 
-Expect a ready endpoint on port 8989 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `sonarranime` concerns its Longhorn configuration database; a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
+Expect a ready endpoint on port 8989 and both claims `Bound`. No endpoint means inspect readiness, restarts and events before changing the HTTPRoute. A mount/attach error on `sonarranime` concerns its Longhorn settings claim (the library data is in PostgreSQL); a mount error on `media-vault-pvc` concerns the shared NFS export. An empty setup wizard after a restart warrants checking `/config` and the original claim before entering settings again. See [Storage and databases](Storage-and-databases) for the storage branch.
 
 Sources: [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/sonarranime.yaml), [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/sonarranime/values.yaml). Related: [Media services](Media-services), [Live storage reference](Live-storage-reference), [Networking and access](Networking-and-access).

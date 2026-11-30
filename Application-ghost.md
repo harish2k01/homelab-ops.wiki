@@ -70,4 +70,4 @@ Recover a consistent MySQL backup and matching content directory, then the crede
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/ghost.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/ghost/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/ghost).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/ghost).

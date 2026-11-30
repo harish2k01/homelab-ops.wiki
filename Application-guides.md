@@ -9,10 +9,10 @@ Chart versions and dated synchronization state are kept in the
 ## Networking and access
 
 - [adguard-home](Application-adguard-home)
+- [adguardhome-sync](Application-adguardhome-sync)
 - [traefik](Application-traefik)
 - [gateway-api](Application-gateway-api)
 - [metallb](Application-metallb)
-- [ingress-nginx](Application-ingress-nginx)
 - [cloudflared](Application-cloudflared)
 - [tailscale](Application-tailscale)
 - [tor-proxy](Application-tor-proxy)
@@ -29,9 +29,10 @@ Chart versions and dated synchronization state are kept in the
 ## Metrics, logs, and availability
 
 - [kube-prometheus-stack](Application-kube-prometheus-stack)
-- [grafana-dashboards](Application-grafana-dashboards)
 - [alloy](Application-alloy)
 - [loki](Application-loki)
+- [vector](Application-vector)
+- [metrics-server](Application-metrics-server)
 - [robusta](Application-robusta)
 - [pve-exporter](Application-pve-exporter)
 - [qbittorrent-exporter](Application-qbittorrent-exporter)
@@ -42,8 +43,6 @@ Chart versions and dated synchronization state are kept in the
 
 - [sealed-secrets](Application-sealed-secrets)
 - [cert-manager](Application-cert-manager)
-- [external-secrets-operator](Application-external-secrets-operator)
-- [hashicorp-vault](Application-hashicorp-vault)
 
 ## Websites, productivity, and personal applications
 
@@ -52,9 +51,9 @@ Chart versions and dated synchronization state are kept in the
 - [firefly-iii](Application-firefly-iii)
 - [bentopdf](Application-bentopdf)
 - [portfolio-next](Application-portfolio-next)
-- [portfolio-dev](Application-portfolio-dev)
 - [portfolio-prod](Application-portfolio-prod)
-- [portfolio-tracker](Application-portfolio-tracker)
+- [railwatch](Application-railwatch)
+- [olympus](Application-olympus)
 - [sonarqube](Application-sonarqube)
 - [syncthing](Application-syncthing)
 - [umami](Application-umami)
@@ -72,15 +71,17 @@ Chart versions and dated synchronization state are kept in the
 - [sonarranime](Application-sonarranime)
 - [bazarr](Application-bazarr)
 - [bazarr4k](Application-bazarr4k)
-- [jellyfin](Application-jellyfin)
+- [profilarr](Application-profilarr)
+- [media: shared library and database](Application-media)
 
 ## Cluster operations and delivery
 
 - [argocd](Application-argocd)
 - [headlamp](Application-headlamp)
 - [homepage](Application-homepage)
-- [infra](Application-infra)
 - [renovate](Application-renovate)
+- [zot: container image cache](Application-zot)
+- [verdaccio: npm cache](Application-verdaccio)
 - [ARC controller](Application-gh-runner-scale-set-controller)
 - [homelab-ops runners](Application-homelab-ops-gh-runner-scale-set)
 - [helm-charts runners](Application-helm-charts-gh-runner-scale-set)
@@ -91,7 +92,6 @@ Chart versions and dated synchronization state are kept in the
 - [railwatch runners](Application-railwatch-gh-runner-scale-set)
 - [tech-bytes-playground runners](Application-tech-bytes-playground-gh-runner-scale-set)
 
-For services deployed by other application repositories, use the shared platform
-chapters for their Kubernetes dependencies. The live references also cover
-PaperVault's PostgreSQL cluster and RailWatch's database-backup job; those resources
-are not additional Applications declared in this repository.
+Jellyfin runs outside Kubernetes, in an LXC container on the Proxmox host; the
+[media chapter](Media-services) covers how it fits the pipeline. Retired
+Applications are listed in the [catalog](Application-catalog#retired-applications).

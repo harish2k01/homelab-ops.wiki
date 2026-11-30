@@ -33,4 +33,4 @@ Correct the upstream URL/auth configuration in Git or repair Secret delivery, th
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/qbittorrent-exporter.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/qbittorrent-exporter/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/qbittorrent-exporter).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/qbittorrent-exporter).

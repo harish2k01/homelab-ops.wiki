@@ -28,4 +28,4 @@ kubectl -n tailscale describe pod tailscale-1
 
 Firewall table errors require checking the nftables/legacy selection and node network support. Before changing persisted state or rotating auth, confirm the failure is actually authentication; deleting a router claim can discard device identity and require reapproval.
 
-Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/tailscale/values.yaml), [supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/tailscale).
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/tailscale/values.yaml), [supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/tailscale).

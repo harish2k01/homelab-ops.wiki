@@ -4,7 +4,7 @@ The operating policy is that `*.k8s.harish2k01.xyz` is an internal, non-public z
 
 ## Gateway routing
 
-Traefik uses the Kubernetes Gateway provider. Its Kubernetes Ingress provider is explicitly disabled in the checked-in values. The repository also includes ingress-nginx configuration, but the live audit found no Kubernetes Ingress objects or ingress-nginx Service; it should not be described as an observed active request path.
+Traefik uses the Kubernetes Gateway provider. Its Kubernetes Ingress provider is explicitly disabled in the checked-in values. ingress-nginx is not deployed (its Application file was removed on 1 December 2026; the chart values remain in the repository).
 
 The `traefik` GatewayClass has controller name `traefik.io/gateway-controller`. The `traefik-gateway` Gateway lives in `traefik` and provides two listeners:
 
@@ -56,4 +56,4 @@ Sampled public DNS lookups for Argo CD/Grafana internal hostnames returned Cloud
 
 At the audit, the single Gateway was Accepted and Programmed, all 35 HTTPRoutes were Accepted with ResolvedRefs, and all referenced Service backends had ready EndpointSlice endpoints. SonarQube's route omits `sectionName`, so it attaches to HTTP as well as HTTPS; an internal HTTP request returned 200. Most other routes select `websecure` explicitly. Gateway and endpoint status are not substitutes for end-to-end application checks.
 
-Sources: live context `admin@olympus`, audited 19 October 2026; [live network reference](Live-network-reference), [Traefik values](https://github.com/harish2k01/homelab-ops/blob/main/charts/traefik/values.yaml), [Gateway resources](https://github.com/harish2k01/homelab-ops/tree/main/manifests/traefik), [cert-manager resources](https://github.com/harish2k01/homelab-ops/tree/main/manifests/cert-manager), [MetalLB resources](https://github.com/harish2k01/homelab-ops/tree/main/manifests/metallb), [Cloudflared values](https://github.com/harish2k01/homelab-ops/blob/main/charts/cloudflared/values.yaml), [Tailscale values](https://github.com/harish2k01/homelab-ops/blob/main/charts/tailscale/values.yaml).
+Sources: live context `admin@olympus`, audited 19 October 2026; [live network reference](Live-network-reference), [Traefik values](https://github.com/harish2k01/homelab-ops/blob/main/charts/traefik/values.yaml), [Gateway resources](https://github.com/harish2k01/homelab-ops/tree/main/charts/traefik), [cert-manager resources](https://github.com/harish2k01/homelab-ops/tree/main/charts/cert-manager), [MetalLB resources](https://github.com/harish2k01/homelab-ops/tree/main/charts/metallb), [Cloudflared values](https://github.com/harish2k01/homelab-ops/blob/main/charts/cloudflared/values.yaml), [Tailscale values](https://github.com/harish2k01/homelab-ops/blob/main/charts/tailscale/values.yaml).

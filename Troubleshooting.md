@@ -55,4 +55,4 @@ Check the repository's `runs-on` label against its ARC scale set, listener/contr
 
 Compare the client-reported completed path with the importing application's `/vault` view and UID/GID permissions. Confirm the shared claim is mounted read/write in automation applications. Jellyfin intentionally receives read-only subdirectory mounts and a separate configuration claim. Follow [Media services](Media-services) for the path model.
 
-Source entry points: [Application resources](https://github.com/harish2k01/homelab-ops/tree/main/argocd-apps), [supplementary manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests), [chart configuration](https://github.com/harish2k01/homelab-ops/tree/main/charts), [workflow scripts](https://github.com/harish2k01/homelab-ops/tree/main/.github/scripts).
+Source entry points: [Application resources](https://github.com/harish2k01/homelab-ops/tree/main/argocd-apps), [supplementary manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts), [chart configuration](https://github.com/harish2k01/homelab-ops/tree/main/charts), [workflow scripts](https://github.com/harish2k01/homelab-ops/tree/main/.github/scripts).

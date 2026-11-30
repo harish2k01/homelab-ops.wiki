@@ -28,4 +28,4 @@ curl -I --resolve adguard.k8s.harish2k01.xyz:443:10.10.10.252 https://adguard.k8
 
 Accepted/ResolvedRefs and a ready web endpoint separate routing from application failure. A mount error or missing UI configuration calls for [Longhorn diagnosis](Application-longhorn). Preserve the configuration volume before rebuilding the pod or reinstalling; reinstalling DNS without its rewrites can leave every internal service apparently broken.
 
-Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/adguard-home/values.yaml), [supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/adguard-home).
+Sources: [values](https://github.com/harish2k01/homelab-ops/blob/main/charts/adguard-home/values.yaml), [supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/adguard-home).

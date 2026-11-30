@@ -40,10 +40,11 @@ kubectl -n argocd get configmap argocd-cmd-params-cm -o yaml
 kubectl -n argocd describe httproute argocd-server
 ```
 
-A new or modified Application YAML file needs an Argo-managed parent/ApplicationSet
-or operator to register/update the live Application spec. Removing the file does
-not make Actions delete it. Existing registered Applications continue auto-syncing
-where configured. See [GitOps workflows](GitOps-workflows). For UI network failures follow [Networking](Networking-and-access). Recovery should fix source/configuration first; self-heal can reverse manual resource edits.
+The root Application `argocd-apps` syncs every file in `argocd-apps/`: a new file
+registers an Application, a changed file updates it, and a removed file deletes it
+along with everything it manages (each child carries
+`resources-finalizer.argocd.argoproj.io`). Only `bootstrap/argocd-apps.yaml` is
+applied by hand. See [GitOps workflows](GitOps-workflows). For UI network failures follow [Networking](Networking-and-access). Recovery should fix source/configuration first; self-heal can reverse manual resource edits.
 
 ## When a preview reports blocked resources or an API failure
 
@@ -67,4 +68,4 @@ Actions makes no persistent cluster writes and performs no replacement, PVC
 expansion, registration, sync, or data migration. Argo CD's own configured auto-sync
 continues independently, so inspect current state before any recovery operation.
 
-Sources: [values and account policy](https://github.com/harish2k01/homelab-ops/blob/main/charts/argocd/values.yaml), [routes](https://github.com/harish2k01/homelab-ops/tree/main/manifests/argocd).
+Sources: [values and account policy](https://github.com/harish2k01/homelab-ops/blob/main/charts/argocd/values.yaml), [routes](https://github.com/harish2k01/homelab-ops/tree/main/charts/argocd).

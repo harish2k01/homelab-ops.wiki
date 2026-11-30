@@ -44,4 +44,4 @@ Recover MariaDB and application data with original required Secrets. Verify a kn
 
 - [Application](https://github.com/harish2k01/homelab-ops/blob/main/argocd-apps/uptime-kuma.yaml).
 - [Values](https://github.com/harish2k01/homelab-ops/blob/main/charts/uptime-kuma/values.yaml).
-- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/manifests/uptime-kuma).
+- [Supporting manifests](https://github.com/harish2k01/homelab-ops/tree/main/charts/uptime-kuma).

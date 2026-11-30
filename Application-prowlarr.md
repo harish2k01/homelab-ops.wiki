@@ -1,6 +1,6 @@
 # 🔎 Prowlarr — indexers and application synchronization
 
-Prowlarr centralizes indexer definitions and can synchronize them into the separate Radarr and Sonarr instances. Its configuration database is independent of those applications; each application connection must target the correct instance and API key.
+Prowlarr centralizes indexer definitions and can synchronize them into the separate Radarr and Sonarr instances. Its databases (`prowlarr-main`, `prowlarr-log` on media-postgres) are independent of those applications; each application connection must target the correct instance and API key.
 
 ## Connection and storage reference
 
@@ -9,7 +9,8 @@ Prowlarr centralizes indexer definitions and can synchronize them into the separ
 | Namespace / workload | `media` / Deployment `prowlarr` |
 | Internal endpoint | `http://prowlarr.media.svc.cluster.local:9696` |
 | Browser access | `https://prowlarr.k8s.harish2k01.xyz` |
-| Configuration | `prowlarr` Longhorn claim, 256Mi, mounted at `/config` |
+| Configuration | `prowlarr` Longhorn claim, 256Mi, mounted at `/config`: settings file, logs and the app's own backups |
+| Database | `prowlarr-main` and `prowlarr-log` on the shared [media-postgres](Application-media) cluster, role and Secret `media-postgres-prowlarr` |
 
 ## How this deployment is arranged
 

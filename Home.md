@@ -11,7 +11,7 @@ system, or choose the symptom below when something is broken.
 | [Platform foundations](Platform-guide) | Cluster layout, request paths, DNS/TLS, storage, secrets, metrics, and logs |
 | [Application guides](Application-guides) | How each service is configured, its dependencies and data, and its troubleshooting procedures |
 | [Media stack](Media-services) | Requests, indexers, downloading, shared paths, import, subtitles, and playback |
-| [Delivery and runners](CI-and-runners) | GitHub Actions, ARC workers, image releases, PR resource previews and independent Argo CD auto-sync |
+| [Delivery and runners](CI-and-runners) | GitHub Actions, ARC workers, image releases, PR resource previews, and how merging deploys through the root Application |
 | [Operations handbook](Operations-handbook) | Practical checks and interpretation, organized by failure symptom |
 | [Technical reference](Technical-reference) | Exact addresses, routes, Service ports, claim/volume mappings, and dated inventories |
 
@@ -38,9 +38,8 @@ works. Recovery notes identify which state must be preserved.
 
 The repository supplies desired configuration. Some connections live in the
 application's database or web UI rather than in Helm values. Those boundaries are
-spelled out where they affect debugging. External Secrets Operator and Vault are
-documented as configured but unused; the active secret-delivery path uses Sealed
-Secrets.
+spelled out where they affect debugging. Secrets reach the cluster only through
+Sealed Secrets.
 
 Infrastructure domains, IPs, NFS exports, and volume identifiers are included for
 practical diagnosis. Credentials, private keys, and Secret payloads are excluded.
@@ -48,7 +47,8 @@ The [network chapter](Networking-and-access) explains the intended public
 `*.harish2k01.xyz` and internal `*.k8s.harish2k01.xyz` paths, including the distinction
 between DNS, routing, and Cloudflare authentication.
 
-Configuration and live checks were reviewed on 19 October 2026; the delivery
-chapter was updated on 21 October for preview-only GitHub Actions. Dated inventories
+Configuration and live checks were reviewed on 19 October 2026 and refreshed on
+1 December 2026 (Talos v1.14.7, Kubernetes v1.37.3, the root app of apps, removed
+Applications, the shared media database and Talos node logs). Dated inventories
 belong to [Technical reference](Technical-reference); use the guide's commands to
 check the state that exists during your incident.

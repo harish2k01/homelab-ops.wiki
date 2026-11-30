@@ -1,17 +1,16 @@
-> Preview optimizations described below are proposed in [PR #291](https://github.com/harish2k01/homelab-ops/pull/291). They become active for new workflow runs after that PR merges.
-
 # ⚙️ PR previews and Argo CD delivery
 
 GitHub Actions shows the resource changes proposed by a pull request. It does not
 apply manifests, create or delete Applications, request a sync, or wait for
-deployment health. The former `GitOps Reconcile` workflow was disabled on
-21 October 2026; [PR #289](https://github.com/harish2k01/homelab-ops/pull/289)
-removes its workflow, apply implementation, and dedicated deployment account. This page describes the replacement preview-only design.
+deployment health. The former `GitOps Reconcile` workflow and its deployment
+account were removed in [PR #289](https://github.com/harish2k01/homelab-ops/pull/289).
 
-Existing Argo CD Applications continue following their configured sources and
-automated-sync policies independently of GitHub Actions. Merging a values change
-can therefore reach an existing Application through Argo CD without an Actions
-deploy job. Read the lifecycle table below before adding or removing an
+**Merging to `main` is the deploy.** Since 1 December 2026 a root "app of apps",
+`argocd-apps` ([bootstrap/argocd-apps.yaml](https://github.com/harish2k01/homelab-ops/blob/main/bootstrap/argocd-apps.yaml)),
+syncs every file in `argocd-apps/` with pruning and self-heal. Adding, changing or
+removing an Application file therefore registers, updates or deletes that
+Application, and each Application syncs its own chart and values. Read the
+[lifecycle table](#what-happens-after-merge) before adding or removing an
 Application definition.
 
 ## Preview
@@ -59,9 +58,9 @@ flowchart TD
 Existing managed resources use Argo CD's native server-side dry-run comparison,
 so API defaults are not shown as fields that would be removed. The complete
 proposed chart and values are rendered locally first; the comparison does not
-reuse the live chart version. Resource pruning and explicit retention decisions are included in the prediction.
-Removing an Application file is not a cluster deletion request; the lifecycle
-section below explains that boundary.
+reuse the live chart version. Resource pruning is included in the prediction.
+Removing an Application file **is** a deletion: the preview lists every resource
+the Application manages as removed, and the lifecycle section below explains why.
 
 The comment compares against the cluster as it exists when the preview runs.
 That includes existing drift which syncing the proposed configuration would
@@ -103,7 +102,7 @@ storm.
 
 Render/download/authentication errors, unsupported source options, invalid resource
 objects, duplicate Application identities, unmapped deployment files, ownership
-collisions, dependency cycles, and missing deletion decisions produce failures.
+collisions, and an Application file without the resources finalizer produce failures.
 Secret contents and inline Application inputs are redacted before publication.
 
 New revisions mark previous output stale. Publishing checks the current PR head
@@ -156,54 +155,76 @@ for generated credentials; secret values remain redacted.
 flowchart TD
     PR[Pull request] --> Preview[ARC resource preview]
     Preview --> Comment[Added / removed / modified comment]
-    PR --> Merge[Merge accepted source changes]
-    Merge --> Sources[Git/chart sources tracked by existing Applications]
-    Sources --> Argo[Argo CD auto-sync where configured]
+    PR --> Merge[Merge to main]
+    Merge --> Root[Root Application argocd-apps]
+    Root -->|add / update / prune| Apps[Child Applications]
+    Merge --> Sources[Charts and values tracked by each Application]
+    Apps --> Argo[Each Application auto-syncs]
+    Sources --> Argo
     Argo --> Kubernetes[Kubernetes and operator controllers]
-    Files[New or removed Application YAML] --> Registration[Parent Application or operator registration]
-    Registration --> Argo
 ```
 
-There is no GitHub deployment approval step in this design. A no-change preview
-finishes with no resource changes; a changed preview still only publishes review
-output. A disabled legacy run or historical check is not evidence of a currently
-required deployment approval.
+There is no GitHub deployment approval step. The required `preview` check is the
+review gate: read the comment before merging, because the merge itself deploys.
 
 | Change | Actual lifecycle after merge |
 |---|---|
-| Values/templates/manifests tracked by an existing Application | Argo CD detects the source change and follows that Application's sync/prune/self-heal settings. Check its conditions and health. |
-| Existing Application YAML changes chart revision, sources, or destination | Its live Application spec must be updated by an Argo-managed parent/ApplicationSet or an operator. Merely committing YAML does not update the live spec. |
-| New file under `argocd-apps/` | Actions previews it but does not register it. A configured parent/ApplicationSet or an operator must create the Application. |
-| Removed file under `argocd-apps/` | Actions does not delete the live Application or its workloads. Inspect its actual owner, parent pruning, and finalizers before intentional removal. |
+| Values/templates/manifests tracked by an existing Application | That Application detects the source change and syncs it (prune and self-heal on). Check its conditions and health. |
+| Application file changes chart revision, sources, or destination | The root Application updates the live Application, which then syncs the new source. |
+| New file under `argocd-apps/` | The root Application creates the Application, which then deploys its resources. |
+| Removed file under `argocd-apps/` | The root Application prunes the Application. Its `resources-finalizer` then deletes **every resource it manages**, including PVCs, namespaces it created and CNPG databases. |
+| Change to `bootstrap/argocd-apps.yaml` | Nothing syncs the root itself: apply it by hand with `kubectl apply -f bootstrap/argocd-apps.yaml`. |
 
-The preview compares rendered intent against live state. It predicts resource
-changes; it does not prove the Application is registered or that any lifecycle
-action will execute. In particular, a chart-version change shown in a PR still
-needs the live Application definition to receive that revision through its owner.
-
-## Application ordering and removal
-
-`gitops-policy.yaml` keeps planning dependencies and explicit removal decisions:
+Every file in `argocd-apps/` must carry the finalizer, or the preview fails:
 
 ```yaml
-dependencies:
-  example-workload: [example-controller]
-deletions:
-  retired-workload: retain
+metadata:
+  name: example
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 ```
 
-These are **prediction inputs only**. The planner validates ordering and rejects
-cycles or a removed Application without a decision. `retain` models removal of
-the Application while keeping its workloads; `delete` models removal with its
-managed resources. Neither value schedules or authorizes a cluster write.
-Renames are modeled as removal plus creation and can expose ownership conflicts.
+The root Application deliberately has no finalizer: deleting the root itself
+(`kubectl delete application argocd-apps`) leaves every child Application and its
+workloads running. It ignores live `metadata.finalizers` on its children
+(`ignoreDifferences` with `RespectIgnoreDifferences=true`), because Argo CD adds
+`pre-delete`/`post-delete` finalizers to Applications whose charts have
+PreDelete/PostDelete hooks (Longhorn, node-feature-discovery). Without that, the
+root reported them as drift and its sync stripped them, which would skip the
+cleanup hooks on deletion.
 
-Actual ordering and deletion belong to Argo CD's parent/ApplicationSet ownership,
-sync policy, pruning, and finalizers, or to an intentional operator procedure.
-An entry in this policy file does not configure those controls. Before retiring
-an Application, identify its owner and finalizer, decide which data and resources
-to retain, and establish backups and recovery. Check the actual operation's result
-rather than interpreting the preview as proof that removal happened.
+The preview compares rendered intent against live state. It predicts resource
+changes; Argo CD's sync result and the Application's health are what confirm them.
+
+## Removing or renaming an Application
+
+Removing a file deletes the Application and its resources, so the preview treats
+it as destructive:
+
+- The deleted Application is listed with every resource it manages as **removed**,
+  and a notice explains the cascade.
+- Data-bearing resources raise a **⚠️ Deletes data** banner: PersistentVolumeClaims,
+  PersistentVolumes, Namespaces, CustomResourceDefinitions, StatefulSets and CNPG
+  `Cluster`s. Claims another Application in the same PR keeps are not counted.
+- A **rename** (one file removed, another added that renders the same resources)
+  hands those resources over to the new Application instead of deleting them, with
+  a notice. Data-bearing resources the new Application does not render are still
+  flagged.
+
+Before retiring an Application with state, take a backup or copy its data, then
+merge the removal and watch the deletion finish:
+
+```sh
+kubectl -n argocd get application <name>          # gone once the finalizer completes
+kubectl get all,pvc -n <namespace>                 # managed resources removed
+```
+
+To retire an Application but **keep** its workloads, remove the finalizer from the
+live Application first (`kubectl -n argocd patch application <name> --type json
+-p '[{"op":"remove","path":"/metadata/finalizers"}]'`), then merge the file
+removal. The root prunes only the Application object, and the resources stay
+behind unmanaged.
 
 ## Credentials and configuration
 
@@ -288,7 +309,7 @@ kubectl auth can-i bind roles --as=system:serviceaccount:argocd:argocd-server
 ```
 
 [PR #285](https://github.com/harish2k01/homelab-ops/pull/285) adds the dedicated
-`argocd-server-native-diff-rbac` role and binding through `manifests/argocd`.
+`argocd-server-native-diff-rbac` role and binding through `charts/argocd`.
 These checks should return `yes` after it is reconciled. This grants real
 `bind` and `escalate` capabilities on Roles and ClusterRoles to `argocd-server`;
 Kubernetes cannot restrict those verbs to dry-run requests. Together with that
