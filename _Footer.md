@@ -1,1 +1,0 @@
-[Handbook](Home) · [Platform](Platform-guide) · [Applications](Application-guides) · [Operations](Operations-handbook) · [Reference](Technical-reference) · [Source](https://github.com/harish2k01/homelab-ops)
